@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { getUserCollection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, runTransaction } from './firebase.js';
 import { showNotification, showAlert, showConfirm, parseCantidad, formatCantidad, panelHandlers, marcarBloqueListo } from './ui.js';
+import { htmlAdjuntos, botonAdjuntos, refrescarAdjuntosAbiertos, eliminarAsistenciaConAdjuntos, prepararAdjuntos, problemaDelAdjunto } from './adjuntos.js';
 
 // ---- Reglas del módulo ----
 const CONFIG_HORARIO_POR_DEFECTO = {
@@ -520,6 +521,7 @@ export function setupHorariosListeners() {
         aplicarToleranciaVigente();
         asistenciaCargada = true;
         procesarMarcasLector();
+        refrescarAdjuntosAbiertos();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
     }, error => {
@@ -567,6 +569,7 @@ export function switchHorariosTab(tabName, render = true) {
 
     const visiblesPorTab = {
         'horarios-btn-agregar-operario': ['diario', 'personal'],
+        'horarios-btn-certificado': ['reportes'],
         'horarios-btn-exportar-csv': ['reportes'],
         'horarios-btn-imprimir-reporte': ['reportes']
     };
@@ -1137,6 +1140,11 @@ window.horariosRegistrarEntrada = function(operarioId) {
 };
 
 window.horariosRegistrarAusencia = function(operarioId, estado) {
+    if (estado === 'falta_justificada') {
+        const obs = document.querySelector(`.hor-tarjeta[data-operario-id="${operarioId}"] [data-campo="obs"]`)?.value.trim() || '';
+        window.horariosAbrirFaltaJustificada(operarioId, jornadaActual().fecha, obs);
+        return;
+    }
     registrarEnJornada(operarioId, () => ({
         datos: { estado, turno: '', entrada: '', salida: '', horasTrabajadas: 0, minutosTarde: 0, horasExtras: 0 },
         mensaje: `${ESTADOS[estado].label.toLowerCase()}.`,
@@ -1147,7 +1155,7 @@ window.horariosRegistrarAusencia = function(operarioId, estado) {
 window.horariosDeshacerRegistro = async function(docId, boton) {
     boton.disabled = true;
     try {
-        await deleteDoc(doc(getUserCollection('asistencia'), docId));
+        await eliminarAsistenciaConAdjuntos(docId);
         const toast = boton.closest('.toast');
         if (toast) bootstrap.Toast.getOrCreateInstance(toast).hide();
     } catch (e) {
@@ -1738,7 +1746,11 @@ const fechaDeValor = valor => {
 function inicioDeFaltas(op) {
     const fechas = state.asistenciaData.map(a => a.fecha).filter(Boolean).sort();
     const primeroDelSistema = fechas[0] || '';
-    const primeroDelOperario = state.asistenciaData.filter(a => a.operarioId === op.id).map(a => a.fecha).sort()[0] || '';
+    // Primer día que vino a trabajar. Las faltas confirmadas no cuentan: si no, al confirmar una
+    // desaparecerían las anteriores que todavía están sin confirmar.
+    const primeroDelOperario = state.asistenciaData
+        .filter(a => a.operarioId === op.id && !AUSENCIAS.includes(a.estado))
+        .map(a => a.fecha).sort()[0] || '';
     const alta = fechaDeValor(op.creadoEn) || primeroDelOperario || primeroDelSistema;
     if (!primeroDelSistema) return '';
     return alta > primeroDelSistema ? alta : primeroDelSistema;
@@ -1765,9 +1777,12 @@ const BOTONES_FALTA = [
 ];
 
 function filaFaltaSinConfirmar(fecha, operarioId) {
+    // "Justificada" abre la ventana para cargar el certificado y los días de reposo.
     const botones = BOTONES_FALTA.map(([estado, texto]) => `
         <button type="button" class="btn btn-sm hor-confirmar-falta hor-confirmar-${ESTADOS[estado].css}"
-            onclick="horariosConfirmarFalta('${operarioId}', '${fecha}', '${estado}', this)">
+            onclick="${estado === 'falta_justificada'
+                ? `horariosAbrirFaltaJustificada('${operarioId}', '${fecha}')`
+                : `horariosConfirmarFalta('${operarioId}', '${fecha}', '${estado}', this)`}">
             <i class="bi ${ESTADOS[estado].icon} me-1"></i>${texto}
         </button>`).join('');
     return `
@@ -1813,6 +1828,267 @@ window.horariosConfirmarFalta = async function(operarioId, fecha, estado, boton)
         console.error('Error confirmando la falta:', e);
         boton?.closest('tr')?.querySelectorAll('button').forEach(b => { b.disabled = false; });
         showAlert('No se pudo guardar. Revisá la conexión y volvé a intentar.', 'danger');
+    }
+};
+
+// ---- Falta justificada y certificados de uno o varios días ----
+// Una sola ventana para dos casos:
+// - "Falta justificada" (desde la falta sin confirmar o la planilla): marca los días y, si está, adjunta el certificado.
+// - "Cargar certificado" (desde el reporte): un certificado suelto. Por ejemplo, vino, se retiró por malestar
+//   y trae certificado por 2 días: el día que vino queda como está y se le adjunta; el siguiente queda como falta justificada.
+// Todos los días quedan vinculados (comparten "ausenciaId") y el archivo se guarda una sola vez.
+const MAXIMO_DIAS_AUSENCIA = 60;
+let ausenciaEnCarga = null;   // { operarioId, modo: 'falta' | 'certificado' }
+const deshacerAusencias = new Map();   // ausenciaId → lo necesario para deshacer la última carga
+
+function modalFaltaJustificada() {
+    let el = document.getElementById('modalFaltaJustificada');
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'modal fade';
+    el.id = 'modalFaltaJustificada';
+    el.tabIndex = -1;
+    el.setAttribute('aria-labelledby', 'fj-titulo');
+    el.innerHTML = `
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="fj-titulo"></h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="fw-semibold mb-3" id="fj-operario"></p>
+                    <div class="row g-2 mb-2">
+                        <div class="col-7">
+                            <label class="form-label mb-1" for="fj-desde">Desde</label>
+                            <input type="date" class="form-control" id="fj-desde" oninput="horariosActualizarDiasAusencia()">
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label mb-1" for="fj-dias">Días del certificado</label>
+                            <input type="number" class="form-control" id="fj-dias" min="1" max="${MAXIMO_DIAS_AUSENCIA}" value="1" inputmode="numeric" oninput="horariosActualizarDiasAusencia()">
+                        </div>
+                    </div>
+                    <div class="form-text mb-2">Días corridos, como dice el certificado. Los días sin registro quedan como falta justificada (salvo domingos y feriados); a los que ya tienen registro, por ejemplo el día que vino y se retiró, solo se les adjunta el certificado.</div>
+                    <div class="hor-fj-dias mb-3" id="fj-vista" aria-live="polite"></div>
+
+                    <label class="form-label mb-1" for="fj-motivo">Motivo (opcional)</label>
+                    <input type="text" class="form-control mb-3" id="fj-motivo" maxlength="120" placeholder="Ej.: Gripe, turno médico, ART…">
+
+                    <div class="hor-fj-certificado">
+                        <div class="fw-semibold mb-1"><i class="bi bi-paperclip me-1"></i>Certificado</div>
+                        <input type="file" class="form-control mb-2" id="fj-archivo" accept="application/pdf,image/*" aria-label="Archivo del certificado" onchange="horariosActualizarDiasAusencia()">
+                        <input type="url" class="form-control mb-2" id="fj-link" placeholder="…o pegá un link (https://…)" aria-label="Link del certificado" oninput="horariosActualizarDiasAusencia()">
+                        <input type="text" class="form-control" id="fj-descripcion" maxlength="80" placeholder="Descripción (opcional)" aria-label="Descripción del certificado">
+                        <div class="form-text" id="fj-ayuda-despues">¿No lo tenés todavía? Guardá igual y adjuntalo después con el clip <i class="bi bi-paperclip"></i> en cualquiera de esos días: queda para todos.</div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary" id="fj-guardar" onclick="horariosGuardarFaltaJustificada()">
+                        <i class="bi bi-check-lg me-1"></i>Guardar
+                    </button>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(el);
+    return el;
+}
+
+const hayCertificadoElegido = () => !!(document.getElementById('fj-archivo')?.files?.[0] || document.getElementById('fj-link')?.value.trim());
+
+// Qué pasa con cada día del certificado: se marca como falta, se le adjunta el certificado, o se saltea.
+function diasDeLaAusencia(operarioId, desde, cantidad, conCertificado) {
+    const dias = [];
+    if (!desde || !(cantidad >= 1)) return dias;
+    for (let i = 0; i < Math.min(cantidad, MAXIMO_DIAS_AUSENCIA); i++) {
+        const fecha = sumarDias(desde, i);
+        const regla = reglaDelDia(fecha);
+        const reg = state.asistenciaData.find(a => a.operarioId === operarioId && a.fecha === fecha);
+        const estado = reg ? ESTADOS[reg.estado]?.label.toLowerCase() || 'registro' : '';
+        if (reg) dias.push({ fecha, reg, accion: conCertificado ? 'adjuntar' : 'saltear', detalle: conCertificado ? `${estado}, se adjunta` : `ya tiene ${estado}` });
+        else if (!regla.laborable) dias.push({ fecha, accion: 'saltear', detalle: regla.tipo === 'feriado' ? 'feriado' : 'domingo' });
+        else dias.push({ fecha, accion: 'marcar', detalle: '' });
+    }
+    return dias;
+}
+
+function leerDiasAusencia() {
+    const desde = document.getElementById('fj-desde').value;
+    const cantidad = parseInt(document.getElementById('fj-dias').value, 10);
+    return diasDeLaAusencia(ausenciaEnCarga?.operarioId, desde, cantidad, hayCertificadoElegido());
+}
+
+const plural = (n, palabra) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
+
+window.horariosActualizarDiasAusencia = function() {
+    const vista = document.getElementById('fj-vista');
+    if (!vista) return;
+    const dias = leerDiasAusencia();
+    const marcar = dias.filter(d => d.accion === 'marcar').length;
+    const adjuntar = dias.filter(d => d.accion === 'adjuntar').length;
+    const conRegistro = dias.filter(d => d.reg).length;
+    const partes = [
+        marcar ? `<strong>${plural(marcar, 'día')}</strong> como falta justificada` : '',
+        adjuntar ? `el certificado a <strong>${plural(adjuntar, 'día')}</strong> que ya ${adjuntar === 1 ? 'tiene' : 'tienen'} registro` : ''
+    ].filter(Boolean);
+    const resumen = partes.length
+        ? `Se ${marcar ? `marca${marcar === 1 ? '' : 'n'} ${partes[0]}${partes[1] ? ` y se adjunta ${partes[1]}` : ''}` : `adjunta ${partes[0]}`}.`
+        : conRegistro && !hayCertificadoElegido() ? 'Esos días ya tienen registro: elegí el certificado para adjuntárselo.' : 'No hay días para cargar.';
+    vista.innerHTML = dias.length
+        ? `<div class="d-flex flex-wrap gap-1 mb-1">${dias.map(d => `
+              <span class="hor-fj-dia hor-fj-dia-${d.accion}" title="${{ marcar: 'Se marca falta justificada', adjuntar: 'Se le adjunta el certificado', saltear: 'No se toca' }[d.accion]}">
+                  ${formatearFechaCorta(d.fecha).replace(/\/\d{4}$/, '')}${d.detalle ? ` · ${escapeHtml(d.detalle)}` : ''}
+              </span>`).join('')}</div>
+           <small class="text-muted">${resumen}</small>`
+        : '';
+    const certificadoObligatorio = ausenciaEnCarga?.modo === 'certificado';
+    document.getElementById('fj-guardar').disabled = !(marcar || adjuntar) || (certificadoObligatorio && !hayCertificadoElegido());
+};
+
+function abrirVentanaAusencia(operarioId, fecha, { modo, motivo = '' }) {
+    const op = state.operariosData.find(o => o.id === operarioId);
+    if (!op) return;
+    ausenciaEnCarga = { operarioId, modo };
+    const el = modalFaltaJustificada();
+    document.getElementById('fj-titulo').innerHTML = modo === 'certificado'
+        ? '<i class="bi bi-paperclip me-2"></i>Cargar certificado'
+        : '<i class="bi bi-file-earmark-check-fill me-2"></i>Falta justificada';
+    document.getElementById('fj-operario').textContent = op.nombre;
+    document.getElementById('fj-desde').value = fecha;
+    document.getElementById('fj-dias').value = 1;
+    document.getElementById('fj-motivo').value = motivo;
+    document.getElementById('fj-ayuda-despues').style.display = modo === 'certificado' ? 'none' : '';
+    ['fj-archivo', 'fj-link', 'fj-descripcion'].forEach(id => { document.getElementById(id).value = ''; });
+    // Los certificados solo los cargan quienes gestionan el horario (las reglas no dejan a los demás).
+    el.querySelector('.hor-fj-certificado').style.display = window.pestanaHorarioPermitida?.('reportes') === false ? 'none' : '';
+    window.horariosActualizarDiasAusencia();
+    bootstrap.Modal.getOrCreateInstance(el).show();
+}
+
+window.horariosAbrirFaltaJustificada = (operarioId, fecha, motivo = '') => abrirVentanaAusencia(operarioId, fecha, { modo: 'falta', motivo });
+
+// Certificado suelto para el operario del reporte. Arranca en el último día cargado o, si no hay, hoy.
+window.horariosAbrirCertificado = function() {
+    const operarioId = state.horariosReporteOperarioId;
+    if (!operarioId) {
+        showAlert('Elegí un operario.', 'warning');
+        return;
+    }
+    const ultimo = state.asistenciaData.filter(a => a.operarioId === operarioId).map(a => a.fecha).sort().pop();
+    abrirVentanaAusencia(operarioId, ultimo || fechaISO(new Date()), { modo: 'certificado' });
+};
+
+window.horariosGuardarFaltaJustificada = async function() {
+    const op = state.operariosData.find(o => o.id === ausenciaEnCarga?.operarioId);
+    if (!op) return;
+    const dias = leerDiasAusencia();
+    const aMarcar = dias.filter(d => d.accion === 'marcar');
+    const aAdjuntar = dias.filter(d => d.accion === 'adjuntar');
+    if (!aMarcar.length && !aAdjuntar.length) return;
+    const archivo = document.getElementById('fj-archivo').files?.[0];
+    const textoLink = document.getElementById('fj-link').value.trim();
+    const descripcion = document.getElementById('fj-descripcion').value.trim();
+    const motivo = document.getElementById('fj-motivo').value.trim();
+    if (ausenciaEnCarga.modo === 'certificado' && !archivo && !textoLink) {
+        showAlert('Elegí el archivo o pegá el link del certificado.', 'warning');
+        return;
+    }
+    const problema = problemaDelAdjunto(archivo, textoLink);
+    if (problema) {
+        showAlert(problema, 'warning');
+        return;
+    }
+
+    const boton = document.getElementById('fj-guardar');
+    const textoBoton = boton.innerHTML;
+    boton.disabled = true;
+    boton.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${archivo ? 'Subiendo…' : 'Guardando…'}`;
+    try {
+        const batch = writeBatch(state.db);
+        const adjuntos = archivo || textoLink
+            ? await prepararAdjuntos({ archivo, textoLink, descripcion, operarioId: op.id, fecha: dias[0].fecha }, batch)
+            : [];
+        const desde = dias[0].fecha;
+        const hasta = dias[dias.length - 1].fecha;
+        const ausenciaId = `aus_${op.id}_${desde}_${Date.now().toString(36)}`;
+        const grupo = { ausenciaId, ausenciaDesde: desde, ausenciaHasta: hasta, ausenciaDias: dias.length };
+        aMarcar.forEach(({ fecha }) => {
+            batch.set(doc(getUserCollection('asistencia'), `${fecha}_${op.id}`), {
+                operarioId: op.id,
+                operarioNombre: op.nombre,
+                operarioPuesto: op.puesto || '',
+                fecha,
+                estado: 'falta_justificada',
+                turno: '',
+                entrada: '',
+                salida: '',
+                horasTrabajadas: 0,
+                minutosTarde: 0,
+                horasExtras: 0,
+                observaciones: motivo,
+                motivo,
+                ...grupo,
+                adjuntos,
+                confirmadaPor: state.usuario?.usuario || '',
+                actualizadoEn: new Date()
+            });
+        });
+        // Los días que ya tienen registro no se tocan: solo se les suma el certificado (y quedan en el grupo si no estaban en otro).
+        aAdjuntar.forEach(({ reg }) => {
+            batch.update(doc(getUserCollection('asistencia'), reg.id), {
+                adjuntos: [...(reg.adjuntos || []), ...adjuntos],
+                ...(reg.ausenciaId ? {} : grupo)
+            });
+        });
+        await batch.commit();
+        deshacerAusencias.set(ausenciaId, {
+            creados: aMarcar.map(({ fecha }) => `${fecha}_${op.id}`),
+            actualizados: aAdjuntar.map(({ reg }) => ({ id: reg.id, adjuntos: reg.adjuntos || [], sinGrupo: !reg.ausenciaId })),
+            archivos: adjuntos.filter(a => !a.link)
+        });
+        bootstrap.Modal.getInstance(document.getElementById('modalFaltaJustificada'))?.hide();
+
+        const rango = lista => lista.length > 1
+            ? `del ${formatearFechaCorta(lista[0].fecha)} al ${formatearFechaCorta(lista[lista.length - 1].fecha)}`
+            : `el ${formatearFechaCorta(lista[0].fecha)}`;
+        const texto = [
+            aMarcar.length ? `falta justificada ${rango(aMarcar)}${aMarcar.length > 1 ? ` (${aMarcar.length} días)` : ''}` : '',
+            aAdjuntar.length ? `certificado adjunto ${rango(aAdjuntar)}` : ''
+        ].filter(Boolean).join(' y ');
+        showNotification(`<strong>${escapeHtml(op.nombre)}</strong>: ${texto}${aMarcar.length && !adjuntos.length ? ', sin certificado por ahora' : ''}.
+            <button type="button" class="hor-deshacer" onclick="horariosDeshacerAusencia('${ausenciaId}', this)">Deshacer</button>`, 'info', 10000);
+    } catch (e) {
+        console.error('Error guardando la falta justificada:', e);
+        showAlert(e.paraMostrar ? e.message : 'No se pudo guardar. Revisá la conexión y volvé a intentar.', e.paraMostrar ? 'warning' : 'danger');
+    } finally {
+        boton.disabled = false;
+        boton.innerHTML = textoBoton;
+    }
+};
+
+// Deshace la última carga: borra los días creados, les saca el certificado a los que ya existían y borra el archivo.
+window.horariosDeshacerAusencia = async function(ausenciaId, boton) {
+    const carga = deshacerAusencias.get(ausenciaId);
+    if (!carga) return;
+    boton.disabled = true;
+    try {
+        const batch = writeBatch(state.db);
+        carga.creados.forEach(id => batch.delete(doc(getUserCollection('asistencia'), id)));
+        carga.actualizados.forEach(({ id, adjuntos, sinGrupo }) => batch.update(doc(getUserCollection('asistencia'), id), {
+            adjuntos,
+            ...(sinGrupo ? { ausenciaId: null, ausenciaDesde: null, ausenciaHasta: null, ausenciaDias: null } : {})
+        }));
+        carga.archivos.forEach(adj => {
+            for (let n = 0; n < (adj.partes || 1); n++) batch.delete(doc(getUserCollection('adjuntos'), `${adj.id}_${n}`));
+        });
+        await batch.commit();
+        deshacerAusencias.delete(ausenciaId);
+        const toast = boton.closest('.toast');
+        if (toast) bootstrap.Toast.getOrCreateInstance(toast).hide();
+    } catch (e) {
+        console.error('Error deshaciendo la ausencia:', e);
+        boton.disabled = false;
+        showAlert('No se pudo deshacer.', 'danger');
     }
 };
 
@@ -2051,8 +2327,10 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
                 <td data-label="Extras" class="text-end">${extras > 0 ? `<span class="badge badge-extra-horas">+${horasExtraTexto(extras)}</span>` : '—'}</td>
                 <td data-label="Tardanza" class="text-center">${tarde > 0 ? `<span class="badge badge-asistencia-tarde">${formatearMinutos(tarde)}</span>` : tolerancia > 0 ? `<span class="badge badge-asistencia-tolerancia">${formatearMinutos(tolerancia)}</span>` : '—'}</td>
                 <td data-label="Descanso" class="text-center">${htmlMinutosDescanso(r)}</td>
-                <td data-label="Observaciones">${r.observaciones || r.motivo || !salidasDe(r).length ? `<small>${escapeHtml(r.observaciones || r.motivo || '—')}</small>` : ''}${htmlSalidas(salidasDe(r))}</td>
+                <td data-label="Observaciones">${r.observaciones || r.motivo || !salidasDe(r).length ? `<small>${escapeHtml(r.observaciones || r.motivo || '—')}</small>` : ''}${htmlSalidas(salidasDe(r))}${r.ausenciaId && r.ausenciaDesde !== r.ausenciaHasta
+                    ? `<small class="d-block text-muted"><i class="bi bi-link-45deg"></i> Ausencia del ${formatearFechaCorta(r.ausenciaDesde)} al ${formatearFechaCorta(r.ausenciaHasta)}</small>` : ''}${htmlAdjuntos(r)}</td>
                 <td class="text-center">
+                    ${botonAdjuntos(r)}
                     <button class="btn btn-sm btn-outline-primary py-0 px-2" title="Editar registro" aria-label="Editar registro del ${formatearFechaCorta(r.fecha)}" onclick="horariosAbrirModalEditarAsistencia('${r.id}')">
                         <i class="bi bi-pencil-fill" style="font-size:0.75rem;"></i>
                     </button>
@@ -2634,7 +2912,7 @@ window.horariosEliminarRegistroAsistencia = async function() {
     clearTimeout(temporizadorEliminar);
     boton.disabled = true;
     try {
-        await deleteDoc(doc(getUserCollection('asistencia'), id));
+        await eliminarAsistenciaConAdjuntos(id);
         showNotification('Registro de asistencia eliminado.', 'info');
         bootstrap.Modal.getInstance(document.getElementById('modalEditarAsistencia'))?.hide();
     } catch (e) {

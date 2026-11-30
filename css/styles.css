@@ -1661,7 +1661,8 @@
         }
 
         /* ── Control Horario y Personal ────────────────────────────── */
-        #panel-horarios {
+        /* Las ventanas de certificados se agregan fuera del panel, por eso también llevan los colores. */
+        #panel-horarios, #modalAdjuntos, #modalFaltaJustificada {
             --hor-presente: #4ade80;
             --hor-tolerancia: #bef264;
             --hor-tarde: #fbbf24;
@@ -1677,7 +1678,7 @@
             --hor-texto-activo: #1b1030;
             color-scheme: dark;
         }
-        body.light-mode #panel-horarios {
+        body.light-mode #panel-horarios, body.light-mode #modalAdjuntos, body.light-mode #modalFaltaJustificada {
             --hor-presente: #15803d;
             --hor-tolerancia: #4d7c0f;
             --hor-tarde: #a16207;
@@ -2665,4 +2666,66 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 }
 @media (prefers-reduced-motion: reduce) {
     .hor-confirmar-falta, .hor-cal-dia.hor-cal-sin-confirmar { animation: none; }
+}
+
+/* Certificados y comprobantes adjuntos a un día */
+.hor-adjuntos-fila { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.25rem; }
+.hor-adjunto {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    max-width: 14rem;
+    border: 1px solid var(--hor-justificada);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--hor-justificada);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.1rem 0.6rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-decoration: none;
+    cursor: pointer;
+}
+.hor-adjunto:hover, .hor-adjunto:focus-visible { background: var(--hor-relleno); color: var(--hor-justificada); }
+.hor-boton-adjuntos { position: relative; margin-right: 0.25rem; }
+.hor-adjuntos-cantidad {
+    margin-left: 0.2rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+}
+.hor-adjunto-accion {
+    color: inherit;
+    border: 1px solid var(--hor-suave);
+    background: transparent;
+}
+.hor-adjunto-accion:hover, .hor-adjunto-accion:focus-visible { color: inherit; background: var(--hor-relleno); border-color: currentColor; }
+.hor-adjunto-quitar { color: var(--hor-injustificada); border-color: var(--hor-injustificada); }
+.hor-adjunto-quitar:hover, .hor-adjunto-quitar:focus-visible { color: #fff; background: var(--hor-injustificada); border-color: var(--hor-injustificada); }
+.hor-boton-adjuntos { display: flex; align-items: center; justify-content: center; margin: 0 auto 0.3rem; }
+/* Falta justificada de varios días */
+.hor-fj-dia {
+    display: inline-block;
+    border: 1px solid var(--hor-justificada);
+    border-radius: 999px;
+    color: var(--hor-justificada);
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.1rem 0.55rem;
+}
+.hor-fj-dia-saltear {
+    border-style: dashed;
+    border-color: var(--hor-linea);
+    color: var(--hor-suave);
+    font-weight: 400;
+}
+.hor-fj-dia-adjuntar {
+    border-color: var(--hor-presente);
+    color: var(--hor-presente);
+}
+.hor-fj-certificado {
+    border: 1px solid var(--hor-linea);
+    border-radius: 0.75rem;
+    padding: 0.75rem;
 }

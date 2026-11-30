@@ -1,7 +1,7 @@
         /* Variables CSS para el tema Glassmorphism con nueva paleta de colores */
         :root {
-            --background-start: #7d55c7; /* Violeta oscuro basado en Pantone 2665C */
-            --background-end: #200040;    /* Morado muy oscuro para el degradado */
+            --background-start: #5e3d9c; /* Violeta (Pantone 2665C oscurecido para más contraste con el texto) */
+            --background-end: #160030;    /* Morado muy oscuro para el degradado */
             --card-bg: rgba(255, 255, 255, 0.1);
             --text-color: #f0f0f0;
             --input-bg: rgba(255, 255, 255, 0.15);
@@ -2262,12 +2262,17 @@ button.hor-kpi:hover { filter: brightness(1.05); }
     background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02));
     box-shadow: inset 0 -1px 0 var(--vidrio-borde), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.table > tbody > tr > * { transition: background-color 0.3s ease, box-shadow 0.3s ease; }
+/* Al pasar el mouse la fila se aclara apenas, de forma pareja. Se cambia solo el color del relleno
+   (la misma sombra de Bootstrap que ocupa toda la celda): si cambia la forma de la sombra, la transición
+   pasa por un relleno blanco a medio camino y la fila parpadea. */
+.table > tbody > tr > * { transition: background-color 0.2s ease, box-shadow 0.2s ease; }
 .table-hover > tbody > tr:hover > *,
 .hor-tabla > tbody > tr:hover > * {
-    background-image: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09) 18%, rgba(255, 255, 255, 0.09) 82%, transparent);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(255, 255, 255, 0.06);
+    background-image: none;
+    box-shadow: inset 0 0 0 9999px var(--fila-hover);
 }
+:root { --fila-hover: rgba(255, 255, 255, 0.06); }
+body.light-mode { --fila-hover: rgba(255, 255, 255, 0.35); }
 
 /* Campos: hundidos en el vidrio */
 .form-control:not(:focus),

@@ -509,6 +509,7 @@ export function setupHorariosListeners() {
         state.operariosData = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
         personalCargado = true;
         procesarMarcasLector();
+        programarFaltasAutomaticas();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
     }, error => {
@@ -521,6 +522,7 @@ export function setupHorariosListeners() {
         aplicarToleranciaVigente();
         asistenciaCargada = true;
         procesarMarcasLector();
+        programarFaltasAutomaticas();
         refrescarAdjuntosAbiertos();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
@@ -536,6 +538,7 @@ export function setupHorariosListeners() {
         configCargada = true;
         aplicarToleranciaVigente();
         procesarMarcasLector();
+        programarFaltasAutomaticas();
         renderizarConfigHorario();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
@@ -549,6 +552,8 @@ export function setupHorariosListeners() {
     escucharMarcasLector();
     // Cierra solos los descansos que pasaron el máximo sin marcar la vuelta.
     setInterval(cerrarDescansosVencidos, 60 * 1000);
+    // Al pasar la medianoche, el día anterior sin marcas queda como falta.
+    setInterval(programarFaltasAutomaticas, 30 * 60 * 1000);
     setInterval(actualizarRelojPlanilla, 1000);
 }
 
@@ -1140,9 +1145,11 @@ window.horariosRegistrarEntrada = function(operarioId) {
 };
 
 window.horariosRegistrarAusencia = function(operarioId, estado) {
-    if (estado === 'falta_justificada') {
+    // Falta justificada y franco abren su ventana (varios días, certificado, franco pago).
+    if (estado === 'falta_justificada' || estado === 'franco') {
         const obs = document.querySelector(`.hor-tarjeta[data-operario-id="${operarioId}"] [data-campo="obs"]`)?.value.trim() || '';
-        window.horariosAbrirFaltaJustificada(operarioId, jornadaActual().fecha, obs);
+        if (estado === 'franco') window.horariosAbrirFranco(operarioId, jornadaActual().fecha, { motivo: obs });
+        else window.horariosAbrirFaltaJustificada(operarioId, jornadaActual().fecha, obs);
         return;
     }
     registrarEnJornada(operarioId, () => ({
@@ -1303,7 +1310,9 @@ async function procesarMarcaLector(marca) {
         const snapAnterior = await tx.get(refAnterior);
 
         let ref = refHoy;
-        let reg = snapHoy.exists() ? { id: snapHoy.id, ...snapHoy.data() } : null;
+        // La falta que el sistema puso sola (día sin marcas) no frena una marca: si la marca llega tarde
+        // (por ejemplo, la computadora estuvo apagada), el día se registra normalmente encima.
+        let reg = snapHoy.exists() && !snapHoy.data().automatica ? { id: snapHoy.id, ...snapHoy.data() } : null;
         if (!reg && snapAnterior.exists()) {
             const anterior = { id: snapAnterior.id, ...snapAnterior.data() };
             if (jornadaAnteriorAbierta(anterior, ms)) {
@@ -1770,27 +1779,90 @@ function faltasSinConfirmar(op, desde, hasta, registros) {
     return dias.reverse();
 }
 
-const BOTONES_FALTA = [
-    ['falta_injustificada', 'Injustificada'],
-    ['falta_justificada', 'Justificada'],
-    ['franco', 'Franco']
-];
+// ---- Falta injustificada automática ----
+// Todo día laborable ya pasado sin marcas ni registro queda solo como falta injustificada ("automatica: true"),
+// así cuenta en los totales desde el primer momento. Después se puede cambiar a justificada o franco.
+// Si una marca del lector llega tarde para ese día, la marca se registra encima (ver procesarMarcaLector).
+const esFaltaAutomatica = r => r?.automatica && r.estado === 'falta_injustificada';
+const MAXIMO_FALTAS_POR_VUELTA = 200;
+const faltasEnCreacion = new Set();
+let temporizadorFaltas = null;
 
-function filaFaltaSinConfirmar(fecha, operarioId) {
-    // "Justificada" abre la ventana para cargar el certificado y los días de reposo.
-    const botones = BOTONES_FALTA.map(([estado, texto]) => `
-        <button type="button" class="btn btn-sm hor-confirmar-falta hor-confirmar-${ESTADOS[estado].css}"
-            onclick="${estado === 'falta_justificada'
-                ? `horariosAbrirFaltaJustificada('${operarioId}', '${fecha}')`
-                : `horariosConfirmarFalta('${operarioId}', '${fecha}', '${estado}', this)`}">
-            <i class="bi ${ESTADOS[estado].icon} me-1"></i>${texto}
-        </button>`).join('');
+function programarFaltasAutomaticas() {
+    clearTimeout(temporizadorFaltas);
+    temporizadorFaltas = setTimeout(crearFaltasAutomaticas, 2000);
+}
+
+async function crearFaltasAutomaticas() {
+    if (!personalCargado || !asistenciaCargada || !configCargada || !state.usuario) return;
+    // Las crea solo quien gestiona el horario (no hace falta que lo hagan todas las computadoras).
+    if (window.pestanaHorarioPermitida?.('reportes') === false) return;
+    const pendientes = [];
+    state.operariosData.forEach(op => {
+        const registros = state.asistenciaData.filter(a => a.operarioId === op.id);
+        faltasSinConfirmar(op, '', '', registros).forEach(fecha => {
+            const id = `${fecha}_${op.id}`;
+            if (!faltasEnCreacion.has(id)) pendientes.push({ op, fecha, id });
+        });
+    });
+    for (const { op, fecha, id } of pendientes.slice(0, MAXIMO_FALTAS_POR_VUELTA)) {
+        faltasEnCreacion.add(id);
+        try {
+            await runTransaction(state.db, async tx => {
+                const ref = doc(getUserCollection('asistencia'), id);
+                if ((await tx.get(ref)).exists()) return;   // otra computadora ya cargó algo ese día
+                tx.set(ref, {
+                    operarioId: op.id,
+                    operarioNombre: op.nombre,
+                    operarioPuesto: op.puesto || '',
+                    fecha,
+                    estado: 'falta_injustificada',
+                    turno: '',
+                    entrada: '',
+                    salida: '',
+                    horasTrabajadas: 0,
+                    minutosTarde: 0,
+                    horasExtras: 0,
+                    observaciones: '',
+                    motivo: '',
+                    automatica: true,
+                    actualizadoEn: new Date()
+                });
+            });
+        } catch (e) {
+            console.error('No se pudo registrar la falta automática', id, e);
+        } finally {
+            faltasEnCreacion.delete(id);
+        }
+    }
+}
+
+// Una falta injustificada (la que pone el sistema o una cargada a mano) se puede cambiar a justificada o franco.
+function botonesCambiarFalta(operarioId, fecha) {
+    const boton = (css, icono, texto, accion, titulo) => `
+        <button type="button" class="btn btn-sm hor-cambiar-falta hor-cambiar-${css}" title="${titulo}" onclick="${accion}">
+            <i class="bi ${icono} me-1"></i>${texto}
+        </button>`;
+    return `<div class="hor-cambiar-falta-grupo">
+        ${boton('justificada', ESTADOS.falta_justificada.icon, 'Justificar', `horariosAbrirFaltaJustificada('${operarioId}', '${fecha}')`, 'Pasar a falta justificada (con certificado, uno o varios días)')}
+        ${boton('franco', ESTADOS.franco.icon, 'Franco', `horariosAbrirFranco('${operarioId}', '${fecha}')`, 'Pasar a franco (pago o no)')}
+    </div>`;
+}
+
+// Día sin marcas que el sistema todavía no llegó a guardar (se guarda solo en segundos): se ve igual que la falta.
+function filaFaltaSinRegistro(fecha, operarioId) {
     return `
-        <tr class="hor-fila-sin-confirmar">
+        <tr>
             <td data-label="Fecha"><strong>${formatearFechaCorta(fecha)}</strong></td>
             <td data-label="Turno">—</td>
-            <td data-label="Estado"><span class="badge badge-asistencia-pendiente"><i class="bi bi-question-circle-fill me-1"></i>Falta sin confirmar</span></td>
-            <td data-label="Confirmar" colspan="6"><div class="hor-confirmar-falta-grupo"><small class="text-muted me-1">No marcó ni se cargó nada. ¿Qué fue?</small>${botones}</div></td>
+            <td data-label="Estado"><span class="badge badge-asistencia-injustificada"><i class="bi ${ESTADOS.falta_injustificada.icon} me-1"></i>Falta injustificada</span>
+                <small class="d-block text-muted mt-1">Sin marcas</small></td>
+            <td data-label="Horario">—</td>
+            <td data-label="Horas" class="text-end">${horasTexto(0)}</td>
+            <td data-label="Extras" class="text-end">—</td>
+            <td data-label="Tardanza" class="text-center">—</td>
+            <td data-label="Descanso" class="text-center">—</td>
+            <td data-label="Observaciones">${botonesCambiarFalta(operarioId, fecha)}</td>
             <td class="text-center">
                 <button class="btn btn-sm btn-outline-primary py-0 px-2" title="Cargar el día a mano (por ejemplo, si vino)" aria-label="Cargar el ${formatearFechaCorta(fecha)} a mano" onclick="horariosAbrirModalNuevaAsistencia('${fecha}')">
                     <i class="bi bi-pencil-fill" style="font-size:0.75rem;"></i>
@@ -1798,47 +1870,16 @@ function filaFaltaSinConfirmar(fecha, operarioId) {
             </td>
         </tr>`;
 }
-
-window.horariosConfirmarFalta = async function(operarioId, fecha, estado, boton) {
-    const op = state.operariosData.find(o => o.id === operarioId);
-    if (!op || !ESTADOS[estado]) return;
-    boton?.closest('tr')?.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    const docId = `${fecha}_${operarioId}`;
-    try {
-        await setDoc(doc(getUserCollection('asistencia'), docId), {
-            operarioId,
-            operarioNombre: op.nombre,
-            operarioPuesto: op.puesto || '',
-            fecha,
-            estado,
-            turno: '',
-            entrada: '',
-            salida: '',
-            horasTrabajadas: 0,
-            minutosTarde: 0,
-            horasExtras: 0,
-            observaciones: '',
-            motivo: '',
-            confirmadaPor: state.usuario?.usuario || '',
-            actualizadoEn: new Date()
-        });
-        showNotification(`<strong>${escapeHtml(op.nombre)}</strong>, ${formatearFechaCorta(fecha)}: ${ESTADOS[estado].label.toLowerCase()}.
-            <button type="button" class="hor-deshacer" onclick="horariosDeshacerRegistro('${docId}', this)">Deshacer</button>`, 'info', 8000);
-    } catch (e) {
-        console.error('Error confirmando la falta:', e);
-        boton?.closest('tr')?.querySelectorAll('button').forEach(b => { b.disabled = false; });
-        showAlert('No se pudo guardar. Revisá la conexión y volvé a intentar.', 'danger');
-    }
-};
-
-// ---- Falta justificada y certificados de uno o varios días ----
-// Una sola ventana para dos casos:
-// - "Falta justificada" (desde la falta sin confirmar o la planilla): marca los días y, si está, adjunta el certificado.
+// ---- Falta justificada, franco y certificados de uno o varios días ----
+// Una sola ventana para tres casos:
+// - "Justificar" (en la falta injustificada, la planilla o el lápiz): marca los días como falta justificada y, si está, adjunta el certificado.
+// - "Franco" (en la falta injustificada, la planilla o el lápiz): marca los días como franco, pago (cuenta las horas de la jornada) o no.
 // - "Cargar certificado" (desde el reporte): un certificado suelto. Por ejemplo, vino, se retiró por malestar
 //   y trae certificado por 2 días: el día que vino queda como está y se le adjunta; el siguiente queda como falta justificada.
-// Todos los días quedan vinculados (comparten "ausenciaId") y el archivo se guarda una sola vez.
+// Una falta injustificada que ya estaba en esos días se reemplaza. Todos los días quedan vinculados
+// (comparten "ausenciaId") y el archivo se guarda una sola vez.
 const MAXIMO_DIAS_AUSENCIA = 60;
-let ausenciaEnCarga = null;   // { operarioId, modo: 'falta' | 'certificado' }
+let ausenciaEnCarga = null;   // { operarioId, modo: 'falta' | 'certificado' | 'franco', reemplazar: Set de ids }
 const deshacerAusencias = new Map();   // ausenciaId → lo necesario para deshacer la última carga
 
 function modalFaltaJustificada() {
@@ -1864,15 +1905,27 @@ function modalFaltaJustificada() {
                             <input type="date" class="form-control" id="fj-desde" oninput="horariosActualizarDiasAusencia()">
                         </div>
                         <div class="col-5">
-                            <label class="form-label mb-1" for="fj-dias">Días del certificado</label>
+                            <label class="form-label mb-1" for="fj-dias" id="fj-dias-label">Cantidad de días</label>
                             <input type="number" class="form-control" id="fj-dias" min="1" max="${MAXIMO_DIAS_AUSENCIA}" value="1" inputmode="numeric" oninput="horariosActualizarDiasAusencia()">
                         </div>
                     </div>
-                    <div class="form-text mb-2">Días corridos, como dice el certificado. Los días sin registro quedan como falta justificada (salvo domingos y feriados); a los que ya tienen registro, por ejemplo el día que vino y se retiró, solo se les adjunta el certificado.</div>
+                    <div class="form-text mb-2" id="fj-ayuda-dias"></div>
                     <div class="hor-fj-dias mb-3" id="fj-vista" aria-live="polite"></div>
 
+                    <div class="hor-fj-pago mb-3" id="fj-pago-grupo">
+                        <div class="fw-semibold mb-1">¿El franco es pago?</div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="fj-pago" id="fj-pago-si" value="si" onchange="horariosActualizarDiasAusencia()">
+                            <label class="form-check-label" for="fj-pago-si">Sí, pago: cuenta las horas de su jornada como trabajadas</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="fj-pago" id="fj-pago-no" value="no" checked onchange="horariosActualizarDiasAusencia()">
+                            <label class="form-check-label" for="fj-pago-no">No pago: no suma horas</label>
+                        </div>
+                    </div>
+
                     <label class="form-label mb-1" for="fj-motivo">Motivo (opcional)</label>
-                    <input type="text" class="form-control mb-3" id="fj-motivo" maxlength="120" placeholder="Ej.: Gripe, turno médico, ART…">
+                    <input type="text" class="form-control mb-3" id="fj-motivo" maxlength="120">
 
                     <div class="hor-fj-certificado">
                         <div class="fw-semibold mb-1"><i class="bi bi-paperclip me-1"></i>Certificado</div>
@@ -1894,18 +1947,36 @@ function modalFaltaJustificada() {
     return el;
 }
 
-const hayCertificadoElegido = () => !!(document.getElementById('fj-archivo')?.files?.[0] || document.getElementById('fj-link')?.value.trim());
+const hayCertificadoElegido = () => ausenciaEnCarga?.modo !== 'franco'
+    && !!(document.getElementById('fj-archivo')?.files?.[0] || document.getElementById('fj-link')?.value.trim());
+const francoPago = () => !!document.getElementById('fj-pago-si')?.checked;
+const estadoDeLaCarga = () => ausenciaEnCarga?.modo === 'franco' ? 'franco' : 'falta_justificada';
 
-// Qué pasa con cada día del certificado: se marca como falta, se le adjunta el certificado, o se saltea.
+// Horas de un franco pago: las de la jornada de ese día (el sábado, la del mediodía si corresponde),
+// según el turno en que viene trabajando el operario.
+function horasFrancoPago(operarioId, fecha) {
+    const ultimo = state.asistenciaData
+        .filter(a => a.operarioId === operarioId && a.entrada && esPresencia(a.estado))
+        .sort((a, b) => a.fecha.localeCompare(b.fecha)).pop();
+    const regla = reglaDelDia(fecha, ultimo ? turnoParaHora(ultimo.entrada) : null);
+    return Number((regla.jornadaMin / 60).toFixed(2));
+}
+
+// Qué pasa con cada día: se marca (falta justificada o franco), se le adjunta el certificado, o se saltea.
 function diasDeLaAusencia(operarioId, desde, cantidad, conCertificado) {
     const dias = [];
     if (!desde || !(cantidad >= 1)) return dias;
+    const nuevo = ESTADOS[estadoDeLaCarga()].label.toLowerCase();
     for (let i = 0; i < Math.min(cantidad, MAXIMO_DIAS_AUSENCIA); i++) {
         const fecha = sumarDias(desde, i);
         const regla = reglaDelDia(fecha);
         const reg = state.asistenciaData.find(a => a.operarioId === operarioId && a.fecha === fecha);
         const estado = reg ? ESTADOS[reg.estado]?.label.toLowerCase() || 'registro' : '';
-        if (reg) dias.push({ fecha, reg, accion: conCertificado ? 'adjuntar' : 'saltear', detalle: conCertificado ? `${estado}, se adjunta` : `ya tiene ${estado}` });
+        // Una falta injustificada (la que pone el sistema o una confirmada) se reemplaza; también el día
+        // que se eligió cambiar desde el lápiz.
+        const reemplaza = reg && (reg.estado === 'falta_injustificada' || ausenciaEnCarga?.reemplazar?.has(reg.id));
+        if (reemplaza) dias.push({ fecha, reg, accion: 'marcar', detalle: `${estado} → ${nuevo}` });
+        else if (reg) dias.push({ fecha, reg, accion: conCertificado ? 'adjuntar' : 'saltear', detalle: conCertificado ? `${estado}, se adjunta` : `ya tiene ${estado}` });
         else if (!regla.laborable) dias.push({ fecha, accion: 'saltear', detalle: regla.tipo === 'feriado' ? 'feriado' : 'domingo' });
         else dias.push({ fecha, accion: 'marcar', detalle: '' });
     }
@@ -1922,50 +1993,87 @@ const plural = (n, palabra) => `${n} ${palabra}${n === 1 ? '' : 's'}`;
 
 window.horariosActualizarDiasAusencia = function() {
     const vista = document.getElementById('fj-vista');
-    if (!vista) return;
+    if (!vista || !ausenciaEnCarga) return;
+    const franco = ausenciaEnCarga.modo === 'franco';
     const dias = leerDiasAusencia();
-    const marcar = dias.filter(d => d.accion === 'marcar').length;
+    const aMarcar = dias.filter(d => d.accion === 'marcar');
+    const marcar = aMarcar.length;
     const adjuntar = dias.filter(d => d.accion === 'adjuntar').length;
-    const conRegistro = dias.filter(d => d.reg).length;
+    const conRegistro = dias.filter(d => d.reg && d.accion === 'saltear').length;
+    const comoQue = franco ? `franco${francoPago() ? ' pago' : ' no pago'}` : 'falta justificada';
     const partes = [
-        marcar ? `<strong>${plural(marcar, 'día')}</strong> como falta justificada` : '',
+        marcar ? `<strong>${plural(marcar, 'día')}</strong> como ${comoQue}` : '',
         adjuntar ? `el certificado a <strong>${plural(adjuntar, 'día')}</strong> que ya ${adjuntar === 1 ? 'tiene' : 'tienen'} registro` : ''
     ].filter(Boolean);
-    const resumen = partes.length
+    let resumen = partes.length
         ? `Se ${marcar ? `marca${marcar === 1 ? '' : 'n'} ${partes[0]}${partes[1] ? ` y se adjunta ${partes[1]}` : ''}` : `adjunta ${partes[0]}`}.`
-        : conRegistro && !hayCertificadoElegido() ? 'Esos días ya tienen registro: elegí el certificado para adjuntárselo.' : 'No hay días para cargar.';
+        : conRegistro && !franco && !hayCertificadoElegido() ? 'Esos días ya tienen registro: elegí el certificado para adjuntárselo.' : 'No hay días para cargar.';
+    if (franco && marcar && francoPago()) {
+        const horas = aMarcar.reduce((total, d) => total + horasFrancoPago(ausenciaEnCarga.operarioId, d.fecha), 0);
+        resumen += ` Suma <strong>${horasTexto(horas)}</strong> trabajadas.`;
+    }
     vista.innerHTML = dias.length
         ? `<div class="d-flex flex-wrap gap-1 mb-1">${dias.map(d => `
-              <span class="hor-fj-dia hor-fj-dia-${d.accion}" title="${{ marcar: 'Se marca falta justificada', adjuntar: 'Se le adjunta el certificado', saltear: 'No se toca' }[d.accion]}">
+              <span class="hor-fj-dia hor-fj-dia-${d.accion}" title="${{ marcar: `Queda como ${comoQue}`, adjuntar: 'Se le adjunta el certificado', saltear: 'No se toca' }[d.accion]}">
                   ${formatearFechaCorta(d.fecha).replace(/\/\d{4}$/, '')}${d.detalle ? ` · ${escapeHtml(d.detalle)}` : ''}
               </span>`).join('')}</div>
            <small class="text-muted">${resumen}</small>`
         : '';
-    const certificadoObligatorio = ausenciaEnCarga?.modo === 'certificado';
+    const certificadoObligatorio = ausenciaEnCarga.modo === 'certificado';
     document.getElementById('fj-guardar').disabled = !(marcar || adjuntar) || (certificadoObligatorio && !hayCertificadoElegido());
 };
 
-function abrirVentanaAusencia(operarioId, fecha, { modo, motivo = '' }) {
+const TEXTOS_VENTANA = {
+    falta: {
+        titulo: '<i class="bi bi-file-earmark-check-fill me-2"></i>Falta justificada',
+        dias: 'Días del certificado',
+        ayuda: 'Días corridos, como dice el certificado. Domingos y feriados no se marcan. Una falta injustificada en esos días pasa a justificada; a los días que vino solo se les adjunta el certificado.',
+        motivo: 'Ej.: Gripe, turno médico, ART…'
+    },
+    certificado: {
+        titulo: '<i class="bi bi-paperclip me-2"></i>Cargar certificado',
+        dias: 'Días del certificado',
+        ayuda: 'Días corridos, como dice el certificado. Los días sin registro o con falta injustificada quedan como falta justificada (salvo domingos y feriados); a los que ya tienen registro, por ejemplo el día que vino y se retiró, solo se les adjunta el certificado.',
+        motivo: 'Ej.: Gripe, turno médico, ART…'
+    },
+    franco: {
+        titulo: '<i class="bi bi-cup-hot-fill me-2"></i>Franco',
+        dias: 'Días de franco',
+        ayuda: 'Días corridos. Domingos y feriados no se marcan. Una falta injustificada en esos días pasa a franco.',
+        motivo: 'Ej.: Franco compensatorio, vacaciones, trámite…'
+    }
+};
+
+function abrirVentanaAusencia(operarioId, fecha, { modo, motivo = '', reemplazar = [] }) {
     const op = state.operariosData.find(o => o.id === operarioId);
     if (!op) return;
-    ausenciaEnCarga = { operarioId, modo };
+    ausenciaEnCarga = { operarioId, modo, reemplazar: new Set(reemplazar) };
+    const textos = TEXTOS_VENTANA[modo];
     const el = modalFaltaJustificada();
-    document.getElementById('fj-titulo').innerHTML = modo === 'certificado'
-        ? '<i class="bi bi-paperclip me-2"></i>Cargar certificado'
-        : '<i class="bi bi-file-earmark-check-fill me-2"></i>Falta justificada';
+    document.getElementById('fj-titulo').innerHTML = textos.titulo;
+    document.getElementById('fj-dias-label').textContent = textos.dias;
+    document.getElementById('fj-ayuda-dias').textContent = textos.ayuda;
+    document.getElementById('fj-motivo').placeholder = textos.motivo;
     document.getElementById('fj-operario').textContent = op.nombre;
     document.getElementById('fj-desde').value = fecha;
     document.getElementById('fj-dias').value = 1;
     document.getElementById('fj-motivo').value = motivo;
-    document.getElementById('fj-ayuda-despues').style.display = modo === 'certificado' ? 'none' : '';
+    document.getElementById('fj-pago-no').checked = true;
+    document.getElementById('fj-pago-grupo').style.display = modo === 'franco' ? '' : 'none';
+    document.getElementById('fj-ayuda-despues').style.display = modo === 'falta' ? '' : 'none';
     ['fj-archivo', 'fj-link', 'fj-descripcion'].forEach(id => { document.getElementById(id).value = ''; });
     // Los certificados solo los cargan quienes gestionan el horario (las reglas no dejan a los demás).
-    el.querySelector('.hor-fj-certificado').style.display = window.pestanaHorarioPermitida?.('reportes') === false ? 'none' : '';
+    const puedeAdjuntar = window.pestanaHorarioPermitida?.('reportes') !== false;
+    el.querySelector('.hor-fj-certificado').style.display = modo !== 'franco' && puedeAdjuntar ? '' : 'none';
     window.horariosActualizarDiasAusencia();
     bootstrap.Modal.getOrCreateInstance(el).show();
 }
 
-window.horariosAbrirFaltaJustificada = (operarioId, fecha, motivo = '') => abrirVentanaAusencia(operarioId, fecha, { modo: 'falta', motivo });
+window.horariosAbrirFaltaJustificada = (operarioId, fecha, motivo = '', { reemplazar = [] } = {}) =>
+    abrirVentanaAusencia(operarioId, fecha, { modo: 'falta', motivo, reemplazar });
+
+window.horariosAbrirFranco = (operarioId, fecha, { motivo = '', reemplazar = [] } = {}) =>
+    abrirVentanaAusencia(operarioId, fecha, { modo: 'franco', motivo, reemplazar });
 
 // Certificado suelto para el operario del reporte. Arranca en el último día cargado o, si no hay, hoy.
 window.horariosAbrirCertificado = function() {
@@ -1974,22 +2082,26 @@ window.horariosAbrirCertificado = function() {
         showAlert('Elegí un operario.', 'warning');
         return;
     }
-    const ultimo = state.asistenciaData.filter(a => a.operarioId === operarioId).map(a => a.fecha).sort().pop();
+    const ultimo = state.asistenciaData.filter(a => a.operarioId === operarioId && !esFaltaAutomatica(a)).map(a => a.fecha).sort().pop();
     abrirVentanaAusencia(operarioId, ultimo || fechaISO(new Date()), { modo: 'certificado' });
 };
 
 window.horariosGuardarFaltaJustificada = async function() {
     const op = state.operariosData.find(o => o.id === ausenciaEnCarga?.operarioId);
     if (!op) return;
+    const modo = ausenciaEnCarga.modo;
+    const estadoNuevo = estadoDeLaCarga();
+    const pago = modo === 'franco' && francoPago();
     const dias = leerDiasAusencia();
     const aMarcar = dias.filter(d => d.accion === 'marcar');
     const aAdjuntar = dias.filter(d => d.accion === 'adjuntar');
     if (!aMarcar.length && !aAdjuntar.length) return;
-    const archivo = document.getElementById('fj-archivo').files?.[0];
-    const textoLink = document.getElementById('fj-link').value.trim();
+    const conCertificado = hayCertificadoElegido();
+    const archivo = conCertificado ? document.getElementById('fj-archivo').files?.[0] : null;
+    const textoLink = conCertificado ? document.getElementById('fj-link').value.trim() : '';
     const descripcion = document.getElementById('fj-descripcion').value.trim();
     const motivo = document.getElementById('fj-motivo').value.trim();
-    if (ausenciaEnCarga.modo === 'certificado' && !archivo && !textoLink) {
+    if (modo === 'certificado' && !archivo && !textoLink) {
         showAlert('Elegí el archivo o pegá el link del certificado.', 'warning');
         return;
     }
@@ -2012,23 +2124,27 @@ window.horariosGuardarFaltaJustificada = async function() {
         const hasta = dias[dias.length - 1].fecha;
         const ausenciaId = `aus_${op.id}_${desde}_${Date.now().toString(36)}`;
         const grupo = { ausenciaId, ausenciaDesde: desde, ausenciaHasta: hasta, ausenciaDias: dias.length };
-        aMarcar.forEach(({ fecha }) => {
-            batch.set(doc(getUserCollection('asistencia'), `${fecha}_${op.id}`), {
+        aMarcar.forEach(({ fecha, reg }) => {
+            const { id: _id, ...anterior } = reg || {};
+            batch.set(doc(getUserCollection('asistencia'), reg?.id || `${fecha}_${op.id}`), {
                 operarioId: op.id,
                 operarioNombre: op.nombre,
                 operarioPuesto: op.puesto || '',
                 fecha,
-                estado: 'falta_justificada',
+                estado: estadoNuevo,
                 turno: '',
                 entrada: '',
                 salida: '',
-                horasTrabajadas: 0,
+                horasTrabajadas: pago ? horasFrancoPago(op.id, fecha) : 0,
                 minutosTarde: 0,
                 horasExtras: 0,
                 observaciones: motivo,
                 motivo,
+                pago,
+                automatica: false,
                 ...grupo,
-                adjuntos,
+                // Un día que se reemplaza conserva lo que ya tenía adjunto.
+                adjuntos: [...(anterior.adjuntos || []), ...adjuntos],
                 confirmadaPor: state.usuario?.usuario || '',
                 actualizadoEn: new Date()
             });
@@ -2042,7 +2158,8 @@ window.horariosGuardarFaltaJustificada = async function() {
         });
         await batch.commit();
         deshacerAusencias.set(ausenciaId, {
-            creados: aMarcar.map(({ fecha }) => `${fecha}_${op.id}`),
+            creados: aMarcar.filter(d => !d.reg).map(({ fecha }) => `${fecha}_${op.id}`),
+            reemplazados: aMarcar.filter(d => d.reg).map(({ reg }) => { const { id, ...datos } = reg; return { id, datos }; }),
             actualizados: aAdjuntar.map(({ reg }) => ({ id: reg.id, adjuntos: reg.adjuntos || [], sinGrupo: !reg.ausenciaId })),
             archivos: adjuntos.filter(a => !a.link)
         });
@@ -2051,14 +2168,16 @@ window.horariosGuardarFaltaJustificada = async function() {
         const rango = lista => lista.length > 1
             ? `del ${formatearFechaCorta(lista[0].fecha)} al ${formatearFechaCorta(lista[lista.length - 1].fecha)}`
             : `el ${formatearFechaCorta(lista[0].fecha)}`;
+        const comoQue = modo === 'franco' ? `franco${pago ? ' pago' : ' no pago'}` : 'falta justificada';
         const texto = [
-            aMarcar.length ? `falta justificada ${rango(aMarcar)}${aMarcar.length > 1 ? ` (${aMarcar.length} días)` : ''}` : '',
+            aMarcar.length ? `${comoQue} ${rango(aMarcar)}${aMarcar.length > 1 ? ` (${aMarcar.length} días)` : ''}` : '',
             aAdjuntar.length ? `certificado adjunto ${rango(aAdjuntar)}` : ''
         ].filter(Boolean).join(' y ');
-        showNotification(`<strong>${escapeHtml(op.nombre)}</strong>: ${texto}${aMarcar.length && !adjuntos.length ? ', sin certificado por ahora' : ''}.
+        const sinCertificado = modo === 'falta' && aMarcar.length && !adjuntos.length ? ', sin certificado por ahora' : '';
+        showNotification(`<strong>${escapeHtml(op.nombre)}</strong>: ${texto}${sinCertificado}.
             <button type="button" class="hor-deshacer" onclick="horariosDeshacerAusencia('${ausenciaId}', this)">Deshacer</button>`, 'info', 10000);
     } catch (e) {
-        console.error('Error guardando la falta justificada:', e);
+        console.error('Error guardando la ausencia:', e);
         showAlert(e.paraMostrar ? e.message : 'No se pudo guardar. Revisá la conexión y volvé a intentar.', e.paraMostrar ? 'warning' : 'danger');
     } finally {
         boton.disabled = false;
@@ -2066,7 +2185,8 @@ window.horariosGuardarFaltaJustificada = async function() {
     }
 };
 
-// Deshace la última carga: borra los días creados, les saca el certificado a los que ya existían y borra el archivo.
+// Deshace la última carga: borra los días creados, devuelve los reemplazados a como estaban,
+// les saca el certificado a los que ya existían y borra el archivo.
 window.horariosDeshacerAusencia = async function(ausenciaId, boton) {
     const carga = deshacerAusencias.get(ausenciaId);
     if (!carga) return;
@@ -2074,6 +2194,7 @@ window.horariosDeshacerAusencia = async function(ausenciaId, boton) {
     try {
         const batch = writeBatch(state.db);
         carga.creados.forEach(id => batch.delete(doc(getUserCollection('asistencia'), id)));
+        carga.reemplazados.forEach(({ id, datos }) => batch.set(doc(getUserCollection('asistencia'), id), datos));
         carga.actualizados.forEach(({ id, adjuntos, sinGrupo }) => batch.update(doc(getUserCollection('asistencia'), id), {
             adjuntos,
             ...(sinGrupo ? { ausenciaId: null, ausenciaDesde: null, ausenciaHasta: null, ausenciaDias: null } : {})
@@ -2091,7 +2212,6 @@ window.horariosDeshacerAusencia = async function(ausenciaId, boton) {
         showAlert('No se pudo deshacer.', 'danger');
     }
 };
-
 // Al cambiar de operario, el nombre sale deslizándose y desvaneciéndose, y entra el siguiente desde el otro lado.
 let direccionCambioOperario = 1;
 let cambioOperarioEnCurso = 0;
@@ -2212,7 +2332,8 @@ function renderizarCalendario(registros, desde, hasta, sinConfirmar = []) {
         const fecha = fechaISO(new Date(y, m, dia));
         const reg = porFecha.get(fecha);
         const enRango = (!desde || fecha >= desde) && (!hasta || fecha <= hasta) && fecha <= hoy;
-        const css = reg ? ESTADOS[reg.estado]?.css || 'pendiente' : pendientes.has(fecha) ? 'sin-confirmar' : 'vacio';
+        // Un día sin marcas que el sistema todavía no guardó ya se ve como falta injustificada.
+        const css = reg ? ESTADOS[reg.estado]?.css || 'pendiente' : pendientes.has(fecha) ? 'injustificada' : 'vacio';
         const salidas = reg ? salidasDe(reg) : [];
         const conSalida = salidas.length ? ' hor-cal-con-salida' : '';
         // Domingos y feriados se marcan siempre, también los días que todavía no llegaron.
@@ -2221,9 +2342,9 @@ function renderizarCalendario(registros, desde, hasta, sinConfirmar = []) {
         const claseDia = feriado ? ' hor-cal-feriado' : esDomingo ? ' hor-cal-domingo' : '';
         const textoDia = feriado ? ` (feriado: ${feriado.nombre})` : esDomingo ? ' (domingo)' : '';
         const descripcion = reg
-            ? `${formatearFechaCorta(fecha)}${textoDia}: ${ESTADOS[reg.estado]?.label || reg.estado}${salidas.length ? `, ${salidas.map(s => textoSalida(s)).join('; ')}` : ''}. Clic para editar.`
+            ? `${formatearFechaCorta(fecha)}${textoDia}: ${ESTADOS[reg.estado]?.label || reg.estado}${esFaltaAutomatica(reg) ? ' (sin marcas)' : ''}${reg.estado === 'franco' && reg.pago ? ' pago' : ''}${salidas.length ? `, ${salidas.map(s => textoSalida(s)).join('; ')}` : ''}. Clic para editar.`
             : pendientes.has(fecha)
-                ? `${formatearFechaCorta(fecha)}: falta sin confirmar. Confirmala en el detalle por día, o clic para cargar el día.`
+                ? `${formatearFechaCorta(fecha)}: falta injustificada (sin marcas). Clic para cargar el día.`
                 : `${formatearFechaCorta(fecha)}${textoDia}: sin cargar. Clic para cargar.`;
         const accion = reg ? `horariosAbrirModalEditarAsistencia('${reg.id}')` : `horariosAbrirModalNuevaAsistencia('${fecha}')`;
         celdas += enRango
@@ -2293,13 +2414,9 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
     // Las faltas sin confirmar se ven siempre sin filtro, y también al filtrar por faltas.
     const pendientes = !filtro || ['falta_injustificada', 'falta_justificada', 'franco'].includes(filtroReporte) ? sinConfirmar : [];
     const opId = state.horariosReporteOperarioId;
-    footer.textContent = `${visibles.length} de ${registros.length} día(s) cargados en el período.`
-        + (sinConfirmar.length ? ` ${sinConfirmar.length} falta(s) sin confirmar.` : '');
-    const avisoPendientes = sinConfirmar.length ? ` · ${sinConfirmar.length} sin confirmar` : '';
-    escribirTexto('horarios-detalle-cuenta', (filtro ? `(${visibles.length} de ${registros.length}` : `(${registros.length} día${registros.length === 1 ? '' : 's'}`) + `${avisoPendientes})`);
-    document.getElementById('horarios-detalle-cuenta')?.classList.toggle('hor-cuenta-sin-confirmar', sinConfirmar.length > 0);
-    // Si hay faltas por confirmar, el detalle se abre solo para que se vean.
-    abrirDetalle(filtro || sinConfirmar.length ? true : detalleAbierto());
+    footer.textContent = `${visibles.length} de ${registros.length} día(s) cargados en el período.`;
+    escribirTexto('horarios-detalle-cuenta', filtro ? `(${visibles.length} de ${registros.length})` : `(${registros.length} día${registros.length === 1 ? '' : 's'})`);
+    abrirDetalle(filtro ? true : detalleAbierto());
 
     if (visibles.length === 0 && pendientes.length === 0) {
         tbody.innerHTML = `<tr><td colspan="10" class="hor-vacio">${registros.length ? 'No hay días con este filtro.' : 'Sin registros en el período seleccionado.'}</td></tr>`;
@@ -2312,7 +2429,7 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
     ].sort((a, b) => b.fecha.localeCompare(a.fecha));
 
     tbody.innerHTML = filas.map(({ fecha, r }) => {
-        if (!r) return filaFaltaSinConfirmar(fecha, opId);
+        if (!r) return filaFaltaSinRegistro(fecha, opId);
         const info = ESTADOS[r.estado] || ESTADOS.sin_registrar;
         const extras = parseCantidad(r.horasExtras);
         const tarde = parseCantidad(r.minutosTarde);
@@ -2321,14 +2438,16 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
             <tr>
                 <td data-label="Fecha"><strong>${formatearFechaCorta(r.fecha)}</strong></td>
                 <td data-label="Turno">${escapeHtml(turnoDeRegistro(r)) || '—'}</td>
-                <td data-label="Estado"><span class="badge badge-asistencia-${info.css}"><i class="bi ${info.icon} me-1"></i>${info.label}</span></td>
+                <td data-label="Estado"><span class="badge badge-asistencia-${info.css}"><i class="bi ${info.icon} me-1"></i>${info.label}</span>${r.estado === 'franco'
+                    ? `<small class="d-block text-muted mt-1">${r.pago ? 'Pago: cuenta sus horas' : 'No pago'}</small>`
+                    : esFaltaAutomatica(r) ? '<small class="d-block text-muted mt-1">Sin marcas</small>' : ''}</td>
                 <td data-label="Horario">${htmlHorario(r)}</td>
                 <td data-label="Horas" class="text-end">${horasTexto(r.horasTrabajadas)}</td>
                 <td data-label="Extras" class="text-end">${extras > 0 ? `<span class="badge badge-extra-horas">+${horasExtraTexto(extras)}</span>` : '—'}</td>
                 <td data-label="Tardanza" class="text-center">${tarde > 0 ? `<span class="badge badge-asistencia-tarde">${formatearMinutos(tarde)}</span>` : tolerancia > 0 ? `<span class="badge badge-asistencia-tolerancia">${formatearMinutos(tolerancia)}</span>` : '—'}</td>
                 <td data-label="Descanso" class="text-center">${htmlMinutosDescanso(r)}</td>
-                <td data-label="Observaciones">${r.observaciones || r.motivo || !salidasDe(r).length ? `<small>${escapeHtml(r.observaciones || r.motivo || '—')}</small>` : ''}${htmlSalidas(salidasDe(r))}${r.ausenciaId && r.ausenciaDesde !== r.ausenciaHasta
-                    ? `<small class="d-block text-muted"><i class="bi bi-link-45deg"></i> Ausencia del ${formatearFechaCorta(r.ausenciaDesde)} al ${formatearFechaCorta(r.ausenciaHasta)}</small>` : ''}${htmlAdjuntos(r)}</td>
+                <td data-label="Observaciones">${r.observaciones || r.motivo || (!salidasDe(r).length && r.estado !== 'falta_injustificada') ? `<small>${escapeHtml(r.observaciones || r.motivo || '—')}</small>` : ''}${htmlSalidas(salidasDe(r))}${r.ausenciaId && r.ausenciaDesde !== r.ausenciaHasta
+                    ? `<small class="d-block text-muted"><i class="bi bi-link-45deg"></i> Ausencia del ${formatearFechaCorta(r.ausenciaDesde)} al ${formatearFechaCorta(r.ausenciaHasta)}</small>` : ''}${htmlAdjuntos(r)}${r.estado === 'falta_injustificada' ? botonesCambiarFalta(opId, r.fecha) : ''}</td>
                 <td class="text-center">
                     ${botonAdjuntos(r)}
                     <button class="btn btn-sm btn-outline-primary py-0 px-2" title="Editar registro" aria-label="Editar registro del ${formatearFechaCorta(r.fecha)}" onclick="horariosAbrirModalEditarAsistencia('${r.id}')">
@@ -2772,8 +2891,22 @@ window.horariosProcesarLlegadaModal = function() {
     recalcularHorasModal();
 };
 
-window.horariosCambiarEstadoModal = function() {
+window.horariosCambiarEstadoModal = function(porUsuario = false) {
     const estado = document.getElementById('edit-asistencia-estado').value;
+    // Falta justificada y franco se cargan en su propia ventana (días, certificado, franco pago).
+    if (porUsuario && ['falta_justificada', 'franco'].includes(estado)) {
+        const id = document.getElementById('edit-asistencia-id').value;
+        const reg = state.asistenciaData.find(a => a.id === id);
+        const operarioId = reg?.operarioId || asistenciaNueva?.operarioId;
+        const fecha = document.getElementById('edit-asistencia-fecha').value;
+        if (operarioId && fecha) {
+            bootstrap.Modal.getInstance(document.getElementById('modalEditarAsistencia'))?.hide();
+            const opciones = { reemplazar: reg && reg.fecha === fecha ? [reg.id] : [], motivo: reg?.observaciones || reg?.motivo || '' };
+            if (estado === 'franco') window.horariosAbrirFranco(operarioId, fecha, opciones);
+            else window.horariosAbrirFaltaJustificada(operarioId, fecha, opciones.motivo, opciones);
+            return;
+        }
+    }
     const ausencia = esAusencia(estado);
     ['entrada', 'salida', 'horas', 'tarde', 'extras'].forEach(campo => {
         const el = document.getElementById(`edit-asistencia-${campo}`);
@@ -2841,7 +2974,12 @@ window.horariosGuardarEdicionAsistencia = async function() {
         turno: esPresencia(estado) ? turnoParaHora(entrada)?.nombre || '' : '',
         entrada,
         salida: leer('salida'),
-        horasTrabajadas: leerHoraReloj(leer('horas')),
+        // Un franco pago conserva sus horas (en esta ventana las horas de una ausencia se ven en 0).
+        horasTrabajadas: estado === 'franco' && reg?.estado === 'franco' && reg.pago
+            ? parseCantidad(reg.horasTrabajadas)
+            : leerHoraReloj(leer('horas')),
+        pago: estado === 'franco' && !!reg?.pago,
+        automatica: false,
         minutosTarde: parseCantidad(leer('tarde')),
         minutosTolerancia: estado === 'tolerancia' ? turnoParaHora(entrada)?.minutosTolerancia || 0 : 0,
         horasExtras: leerHoraReloj(leer('extras')),

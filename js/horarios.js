@@ -1,7 +1,7 @@
 import { state } from './state.js';
 import { getUserCollection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, runTransaction } from './firebase.js';
 import { showNotification, showAlert, showConfirm, parseCantidad, formatCantidad, panelHandlers, marcarBloqueListo } from './ui.js';
-import { iniciarControlReloj, relojDesfasado, relojConfirmado, textoRelojDesfasado } from './reloj.js';
+import { iniciarControlReloj, relojConfirmado, ahora, ahoraMs } from './reloj.js';
 import { htmlAdjuntos, botonAdjuntos, refrescarAdjuntosAbiertos, eliminarAsistenciaConAdjuntos, prepararAdjuntos, problemaDelAdjunto } from './adjuntos.js';
 
 // ---- Reglas del módulo ----
@@ -222,19 +222,12 @@ function jornadaEn(momento) {
     return { hora, turno, fecha: turno.esDelDiaAnterior ? sumarDias(fechaISO(momento), -1) : fechaISO(momento) };
 }
 
-const jornadaActual = () => jornadaEn(new Date());
+const jornadaActual = () => jornadaEn(ahora());
 
 // ---- Protección contra datos viejos y relojes mal puestos ----
 // Una computadora que estuvo suspendida o sin conexión puede tener en pantalla datos de hace horas,
-// o la hora corrida. Antes de guardar se lee el registro actual de la base (transacción) y se verifica
-// que la hora de la computadora coincida con la del servidor (reloj.js).
-
-// Si la hora de esta computadora está mal, avisa y no deja seguir.
-function relojImpide() {
-    if (!relojDesfasado()) return false;
-    showAlert(textoRelojDesfasado(), 'danger');
-    return true;
-}
+// o la hora corrida. Antes de guardar se lee el registro actual de la base (transacción), y la hora
+// que se usa en todo este archivo es la del servidor (ahora() de reloj.js), no la de la computadora.
 
 // Versión de un registro: cambia con cada escritura (todas guardan actualizadoEn o ultimaMarca).
 const msDe = v => v?.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : Number(v) || 0;
@@ -435,10 +428,10 @@ window.horariosRevisarExtras = async function(asistenciaId, estado) {
     const reg = state.asistenciaData.find(a => a.id === asistenciaId);
     if (!reg || !puedeAprobarExtras()) return;
     const extrasRevision = estado
-        ? { estado, horas: parseCantidad(reg.horasExtras), por: state.usuario?.nombre || state.usuario?.usuario || '', en: new Date() }
+        ? { estado, horas: parseCantidad(reg.horasExtras), por: state.usuario?.nombre || state.usuario?.usuario || '', en: ahora() }
         : null;
     try {
-        await updateDoc(doc(getUserCollection('asistencia'), asistenciaId), { extrasRevision, actualizadoEn: new Date() });
+        await updateDoc(doc(getUserCollection('asistencia'), asistenciaId), { extrasRevision, actualizadoEn: ahora() });
         if (estado) showNotification(estado === 'aprobada'
             ? `Horas extras de <strong>${escapeHtml(reg.operarioNombre)}</strong> aprobadas: suman ${horasExtraTexto(reg.horasExtras)}.`
             : `Horas extras de <strong>${escapeHtml(reg.operarioNombre)}</strong> no aprobadas: no se cuentan.`, 'success');
@@ -554,7 +547,7 @@ async function cerrarDescansosVencidos() {
                 if (reg.salidaMarcada || !descansoEnCurso(descansos)) return;
                 if (modulo(aMinutos(jornadaActual().hora) - aMinutos(descansos.at(-1).inicio), 1440) <= maximo) return;
                 descansos[descansos.length - 1] = cerrarDescansoAutomatico(descansos[descansos.length - 1]);
-                tx.update(ref, { ...datosJornada(reg, { descansos }), actualizadoEn: new Date() });
+                tx.update(ref, { ...datosJornada(reg, { descansos }), actualizadoEn: ahora() });
             });
         } catch (e) {
             console.error('No se pudo cerrar solo el descanso de', operarioNombre, e);
@@ -941,8 +934,8 @@ function cambiosDeMarca(reg, hora) {
             estado: reg.estado,
             minutosTarde: parseCantidad(reg.minutosTarde),
             minutosTolerancia: parseCantidad(reg.minutosTolerancia),
-            ultimaMarca: Date.now(),
-            actualizadoEn: new Date()
+            ultimaMarca: ahoraMs(),
+            actualizadoEn: ahora()
         }
     };
 }
@@ -975,7 +968,7 @@ function mensajeMarca(nombre, accion, hora, datos) {
 
 window.horariosMarcar = async function(asistenciaId) {
     const reg = state.asistenciaData.find(a => a.id === asistenciaId);
-    if (!reg || operariosMarcando.has(reg.operarioId) || relojImpide()) return;
+    if (!reg || operariosMarcando.has(reg.operarioId)) return;
     const { hora } = jornadaActual();
     operariosMarcando.add(reg.operarioId);
     try {
@@ -1004,7 +997,7 @@ window.horariosFichar = async function(operarioId) {
         return 'entrada';
     }
     const ultima = Number(reg.ultimaMarca) || 0;
-    if (Date.now() - ultima < MARCA_REPETIDA_MS) return 'repetida';
+    if (ahoraMs() - ultima < MARCA_REPETIDA_MS) return 'repetida';
     if (!proximaMarca(reg, jornada.hora)) return 'cerrada';
     return window.horariosMarcar(reg.id);
 };
@@ -1083,7 +1076,6 @@ window.horariosGuardarSalida = async function() {
         showAlert('Elegí el motivo de la salida.', 'warning');
         return;
     }
-    if (relojImpide()) return;
 
     // Las salidas se arman sobre el registro actual de la base, no sobre lo que muestra la pantalla.
     const armarSalidas = actual => {
@@ -1125,7 +1117,7 @@ window.horariosGuardarSalida = async function() {
                 estado: actual.estado,
                 minutosTarde: parseCantidad(actual.minutosTarde),
                 minutosTolerancia: parseCantidad(actual.minutosTolerancia),
-                actualizadoEn: new Date()
+                actualizadoEn: ahora()
             });
         });
         const ultima = datos.salidas[datos.salidas.length - 1];
@@ -1221,7 +1213,7 @@ function fijarTarjetaOcupada(operarioId, ocupada) {
 // Guarda el registro de la jornada; al llegar el snapshot el operario sale solo de la lista.
 async function registrarEnJornada(operarioId, armarDatos) {
     const op = state.operariosData.find(o => o.id === operarioId);
-    if (!op || operariosRegistrando.has(operarioId) || relojImpide()) return;
+    if (!op || operariosRegistrando.has(operarioId)) return;
 
     const jornada = jornadaActual();
     if (state.asistenciaData.some(a => a.operarioId === operarioId && a.fecha === jornada.fecha)) {
@@ -1253,7 +1245,7 @@ async function registrarEnJornada(operarioId, armarDatos) {
                 ...datos,
                 observaciones,
                 motivo: datos.estado.includes('falta') ? observaciones : '',
-                actualizadoEn: new Date()
+                actualizadoEn: ahora()
             });
         });
         showNotification(`<strong>${escapeHtml(op.nombre)}</strong>: ${mensaje}
@@ -1282,7 +1274,7 @@ function datosEntrada({ hora, turno, fecha }) {
         minutosTolerancia: turno.minutosTolerancia,
         horasExtras: 0,
         ...(regla.tipo !== 'normal' ? { tipoDia: regla.tipo } : {}),
-        ultimaMarca: Date.now()
+        ultimaMarca: ahoraMs()
     };
 }
 
@@ -1429,7 +1421,7 @@ async function procesarMarcaLector(marca) {
     // Tarjeta de quien autoriza: no es su propia marca, confirma la salida de quien acaba de marcar.
     if (momento && esTarjetaDeAutorizador(marca, legajo)) return procesarAutorizacionSalida(marca, op, refMarca);
 
-    if (!op && momento && Date.now() - momento.getTime() < ESPERA_LEGAJO_DESCONOCIDO_MS) {
+    if (!op && momento && ahoraMs() - momento.getTime() < ESPERA_LEGAJO_DESCONOCIDO_MS) {
         avisarLegajoDesconocido(legajo, momento);
         return;
     }
@@ -1447,7 +1439,7 @@ async function procesarMarcaLector(marca) {
                 operarioId: op?.id || '',
                 operarioNombre: op?.nombre || '',
                 asistenciaId,
-                procesadaEn: new Date(),
+                procesadaEn: ahora(),
                 procesadaPor: state.usuario?.usuario || ''
             });
             return { accion, ...aviso };
@@ -1486,7 +1478,7 @@ async function procesarMarcaLector(marca) {
                 observaciones: '',
                 motivo: '',
                 origen: 'lector',
-                actualizadoEn: new Date()
+                actualizadoEn: ahora()
             });
             return cerrar('entrada', refHoy.id, { hora: jornada.hora, turno: jornada.turno });
         }
@@ -1507,7 +1499,7 @@ async function procesarMarcaLector(marca) {
         marcasRecientes.push({ asistenciaId: resultado.asistenciaId, ms: resultado.ms });
         if (marcasRecientes.length > 50) marcasRecientes.splice(0, marcasRecientes.length - 50);
     }
-    if (resultado && op && momento && Date.now() - momento.getTime() < AVISO_MARCA_RECIENTE_MS) avisarMarcaLector(op, resultado);
+    if (resultado && op && momento && ahoraMs() - momento.getTime() < AVISO_MARCA_RECIENTE_MS) avisarMarcaLector(op, resultado);
 }
 
 // ---- Salida autorizada: huella del operario + tarjeta de quien autoriza, enseguida ----
@@ -1572,7 +1564,7 @@ async function procesarAutorizacionSalida(marca, autorizador, refMarca) {
                 resultado: accion,
                 operarioId: autorizador?.id || '',
                 operarioNombre: autorizador?.nombre || '',
-                procesadaEn: new Date(),
+                procesadaEn: ahora(),
                 procesadaPor: state.usuario?.usuario || '',
                 ...extra
             });
@@ -1593,12 +1585,12 @@ async function procesarAutorizacionSalida(marca, autorizador, refMarca) {
             minutosTarde: parseCantidad(reg.minutosTarde),
             minutosTolerancia: parseCantidad(reg.minutosTolerancia),
             salidaAutorizada: { por: nombreAutorizador, legajo: String(marca.legajo ?? ''), hora: horaDe(marca.momento) },
-            actualizadoEn: new Date()
+            actualizadoEn: ahora()
         });
         return cerrar('salida_autorizada', { ...extra, hora, horas: datos.horasTrabajadas });
     });
 
-    if (!resultado || Date.now() - ms >= AVISO_MARCA_RECIENTE_MS || state.currentActivePanel !== 'horarios') return;
+    if (!resultado || ahoraMs() - ms >= AVISO_MARCA_RECIENTE_MS || state.currentActivePanel !== 'horarios') return;
     const icono = '<i class="bi bi-person-check me-1"></i>';
     if (resultado.accion === 'salida_autorizada') {
         showNotification(`${icono}<strong>${escapeHtml(resultado.autorizaA)}</strong> salió a las ${resultado.hora} (${horasTexto(resultado.horas)}), autorizado por ${escapeHtml(nombreAutorizador)}.`, 'success');
@@ -1613,7 +1605,7 @@ async function procesarAutorizacionSalida(marca, autorizador, refMarca) {
 const ESPERA_LEGAJO_DESCONOCIDO_MS = 7 * 24 * 60 * 60 * 1000;
 const legajosAvisados = new Set();
 function avisarLegajoDesconocido(legajo, momento) {
-    if (legajosAvisados.has(legajo) || Date.now() - momento.getTime() > AVISO_MARCA_RECIENTE_MS) return;
+    if (legajosAvisados.has(legajo) || ahoraMs() - momento.getTime() > AVISO_MARCA_RECIENTE_MS) return;
     if (state.currentActivePanel !== 'horarios') return;
     legajosAvisados.add(legajo);
     showNotification(`<i class="bi bi-fingerprint me-1"></i>Marcó el legajo <strong>${escapeHtml(legajo)}</strong>, que no está cargado en Personal. La marca queda guardada: cargá ese número en el DNI o legajo del operario y se registra sola.`, 'warning', 10000);
@@ -1686,7 +1678,7 @@ export function renderizarReportesOperario() {
 
 function actualizarRangoFechasReporte() {
     const preset = state.horariosReporteRango || 'mes_actual';
-    const ahora = new Date();
+    const ahora = ahora();
     const hoy = fechaISO(ahora);
     let desde = '';
     let hasta = hoy;
@@ -1844,7 +1836,7 @@ function registrosDelOperario(operarioId, desde, hasta) {
 // Totales del equipo en el mes en curso; null mientras la asistencia no llegó de la base.
 export function resumenEquipoDelMes() {
     if (!asistenciaCargada) return null;
-    const mes = fechaISO(new Date()).slice(0, 7);
+    const mes = fechaISO(ahora()).slice(0, 7);
     const registros = state.asistenciaData.filter(a => String(a.fecha).startsWith(mes));
     return { ...calcularResumen(registros), dias: registros.length };
 }
@@ -1926,7 +1918,7 @@ function inicioDeFaltas(op) {
 function faltasSinConfirmar(op, desde, hasta, registros) {
     if (!op || op.eliminado || op.activo === false) return [];
     const inicio = [desde, inicioDeFaltas(op)].filter(Boolean).sort().pop();
-    const ayer = sumarDias(fechaISO(new Date()), -1);
+    const ayer = sumarDias(fechaISO(ahora()), -1);
     const fin = hasta && hasta < ayer ? hasta : ayer;
     if (!inicio || inicio > fin) return [];
     const cargados = new Set(registros.map(r => r.fecha));
@@ -1953,9 +1945,9 @@ function programarFaltasAutomaticas() {
 
 async function crearFaltasAutomaticas() {
     if (!personalCargado || !asistenciaCargada || !configCargada || !state.usuario) return;
-    // Con la hora mal, "ayer" sería otro día: no se crea nada hasta comprobarla.
+    // Hasta medir la hora del servidor (o recién despertada de una suspensión) no se crea nada: "ayer" podría ser otro día.
     if (!relojConfirmado()) {
-        if (!relojDesfasado()) setTimeout(programarFaltasAutomaticas, 60 * 1000);
+        setTimeout(programarFaltasAutomaticas, 60 * 1000);
         return;
     }
     // Las crea solo quien gestiona el horario (no hace falta que lo hagan todas las computadoras).
@@ -1989,7 +1981,7 @@ async function crearFaltasAutomaticas() {
                     observaciones: '',
                     motivo: '',
                     automatica: true,
-                    actualizadoEn: new Date()
+                    actualizadoEn: ahora()
                 });
             });
         } catch (e) {
@@ -2246,7 +2238,7 @@ window.horariosAbrirCertificado = function() {
         return;
     }
     const ultimo = state.asistenciaData.filter(a => a.operarioId === operarioId && !esFaltaAutomatica(a)).map(a => a.fecha).sort().pop();
-    abrirVentanaAusencia(operarioId, ultimo || fechaISO(new Date()), { modo: 'certificado' });
+    abrirVentanaAusencia(operarioId, ultimo || fechaISO(ahora()), { modo: 'certificado' });
 };
 
 window.horariosGuardarFaltaJustificada = async function() {
@@ -2287,7 +2279,7 @@ window.horariosGuardarFaltaJustificada = async function() {
             : [];
         const desde = dias[0].fecha;
         const hasta = dias[dias.length - 1].fecha;
-        const ausenciaId = `aus_${op.id}_${desde}_${Date.now().toString(36)}`;
+        const ausenciaId = `aus_${op.id}_${desde}_${ahoraMs().toString(36)}`;
         const grupo = { ausenciaId, ausenciaDesde: desde, ausenciaHasta: hasta, ausenciaDias: dias.length };
         aMarcar.forEach(({ fecha, reg }) => {
             const { id: _id, ...anterior } = reg || {};
@@ -2311,7 +2303,7 @@ window.horariosGuardarFaltaJustificada = async function() {
                 // Un día que se reemplaza conserva lo que ya tenía adjunto.
                 adjuntos: [...(anterior.adjuntos || []), ...adjuntos],
                 confirmadaPor: state.usuario?.usuario || '',
-                actualizadoEn: new Date()
+                actualizadoEn: ahora()
             });
         });
         // Los días que ya tienen registro no se tocan: solo se les suma el certificado (y quedan en el grupo si no estaban en otro).
@@ -2461,7 +2453,7 @@ function renderizarCalendario(registros, desde, hasta, sinConfirmar = []) {
 
     const porFecha = new Map(registros.map(r => [r.fecha, r]));
     const fechas = [...porFecha.keys()].sort();
-    const hoy = fechaISO(new Date());
+    const hoy = fechaISO(ahora());
     const inicio = desde || fechas[0];
     let fin = hasta || fechas[fechas.length - 1];
     if (fin && fin > hoy) fin = hoy;
@@ -2693,7 +2685,7 @@ window.horariosImprimirReporte = function() {
         document.body.appendChild(cont);
     }
 
-    const emision = new Date().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    const emision = ahora().toLocaleString('es-AR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     const kpi = (valor, etiqueta) => `<div class="hor-print-kpi"><strong>${valor}</strong><span>${etiqueta}</span></div>`;
 
     cont.innerHTML = `
@@ -2854,7 +2846,7 @@ window.horariosGuardarOperario = async function(agregarOtro = false) {
         puesto: leer('operario-puesto'),
         activo: document.getElementById('operario-activo').checked,
         notas: leer('operario-notas'),
-        actualizadoEn: new Date()
+        actualizadoEn: ahora()
     };
 
     guardandoOperario = true;
@@ -2863,7 +2855,7 @@ window.horariosGuardarOperario = async function(agregarOtro = false) {
             await updateDoc(doc(getUserCollection('personal'), id), datos);
             showNotification(`Operario ${escapeHtml(nombre)} actualizado.`, 'success');
         } else {
-            await addDoc(getUserCollection('personal'), { ...datos, creadoEn: new Date() });
+            await addDoc(getUserCollection('personal'), { ...datos, creadoEn: ahora() });
             showNotification(`Operario ${escapeHtml(nombre)} agregado.`, 'success');
         }
 
@@ -3163,11 +3155,11 @@ window.horariosGuardarEdicionAsistencia = async function() {
         minutosDescanso: minutosDescansoDe(entrada, descansos),
         motivo: estado.includes('falta') ? observaciones : '',
         observaciones,
-        actualizadoEn: new Date()
+        actualizadoEn: ahora()
     };
     // Extras cargadas o corregidas a mano por quien gestiona: quedan aprobadas por esa cantidad.
     if (datos.horasExtras > 0 && Math.abs(datos.horasExtras - parseCantidad(reg?.horasExtras)) >= 0.01 && puedeAprobarExtras()) {
-        datos.extrasRevision = { estado: 'aprobada', horas: datos.horasExtras, por: state.usuario?.nombre || state.usuario?.usuario || '', en: new Date() };
+        datos.extrasRevision = { estado: 'aprobada', horas: datos.horasExtras, por: state.usuario?.nombre || state.usuario?.usuario || '', en: ahora() };
     }
 
     try {
@@ -3326,7 +3318,7 @@ window.horariosGuardarConfig = async function() {
             autorizadoresSalida: leerLegajosAutorizadores(document.getElementById('cfg-autorizadores').value),
             // Los feriados se editan aparte: se conservan tal como están.
             feriados: Array.isArray(configHorario.feriados) ? configHorario.feriados : null,
-            actualizadoEn: new Date()
+            actualizadoEn: ahora()
         });
         showNotification('Configuración de Control Horario guardada.', 'success');
     } catch (e) {
@@ -3339,7 +3331,7 @@ window.horariosGuardarConfig = async function() {
 // Se guardan al instante, solo el campo feriados del documento de configuración.
 async function guardarFeriados(lista) {
     const ordenada = [...lista].sort((a, b) => a.fecha.localeCompare(b.fecha));
-    await setDoc(doc(getUserCollection('configuracion'), 'controlHorario'), { feriados: ordenada, actualizadoEn: new Date() }, { merge: true });
+    await setDoc(doc(getUserCollection('configuracion'), 'controlHorario'), { feriados: ordenada, actualizadoEn: ahora() }, { merge: true });
 }
 
 window.horariosRenderizarFeriados = function() {
@@ -3347,7 +3339,7 @@ window.horariosRenderizarFeriados = function() {
     const selector = document.getElementById('cfg-feriados-anio');
     if (!lista || !selector) return;
     const feriados = feriadosVigentes();
-    const anioActual = String(new Date().getFullYear());
+    const anioActual = String(ahora().getFullYear());
     const anios = [...new Set([anioActual, ...feriados.map(f => f.fecha.slice(0, 4))])].sort();
     const elegido = selector.value && anios.includes(selector.value) ? selector.value : anioActual;
     selector.innerHTML = anios.map(a => `<option value="${a}"${a === elegido ? ' selected' : ''}>${a}</option>`).join('');

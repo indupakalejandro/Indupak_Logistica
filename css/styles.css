@@ -2754,20 +2754,6 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .hor-cambiar-falta:hover, .hor-cambiar-falta:focus-visible { background: var(--hor-relleno); color: var(--cambiar); border-color: var(--cambiar); }
 .hor-cambiar-justificada { --cambiar: var(--hor-justificada); }
 .hor-cambiar-franco { --cambiar: var(--hor-franco); }
-/* Aviso fijo: la hora de esta computadora no coincide con la del servidor */
-#aviso-reloj {
-    position: fixed; top: 0; left: 0; right: 0; z-index: 2000;
-    display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
-    padding: 0.6rem 1rem; background: #b42318; color: #fff;
-    font-size: 0.9rem; font-weight: 600; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-}
-#aviso-reloj > i { font-size: 1.2rem; }
-#aviso-reloj > span { flex: 1 1 280px; }
-#aviso-reloj button {
-    border: 1px solid #fff; border-radius: 999px; background: transparent; color: #fff;
-    font-weight: 600; padding: 0.15rem 0.8rem;
-}
-#aviso-reloj button:hover, #aviso-reloj button:focus-visible { background: rgba(255, 255, 255, 0.15); }
 /* Horas extras a aprobar */
 .hor-extras-pendiente { background: transparent !important; color: var(--hor-tolerancia) !important; border: 1px dashed var(--hor-tolerancia); }
 .hor-extras-rechazada { background: transparent !important; color: var(--hor-suave) !important; border: 1px solid var(--hor-linea); text-decoration: line-through; }

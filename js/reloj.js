@@ -1,12 +1,11 @@
-// ---- Reloj de esta computadora ----
-// Las marcas hechas desde la web, el cierre automático de descansos y las faltas automáticas usan la hora
-// de la computadora. Si está mal (o la computadora estuvo suspendida y todavía no se acomodó), registraría
-// horas o días equivocados. Por eso se compara con la hora del servidor de la web (encabezado "Date")
-// y, si la diferencia pasa el límite, esta computadora no registra nada hasta que se corrija.
+// ---- Hora del sistema ----
+// Las marcas hechas desde la web, el cierre automático de descansos y las faltas automáticas no usan
+// la hora de la computadora (puede estar mal puesta, o atrasada después de una suspensión): usan la hora
+// del servidor de la web (encabezado "Date"). Se mide la diferencia con el reloj de la computadora y
+// se corrige sola, sin que nadie tenga que hacer nada.
 
-const MAXIMO_DESFASE_MS = 2 * 60 * 1000;
 const CADA_CUANTO_MS = 15 * 60 * 1000;
-// Si entre dos chequeos pasó mucho más de lo esperado, la computadora estuvo suspendida.
+// Si entre dos latidos pasó mucho más de lo esperado, la computadora estuvo suspendida.
 const SALTO_SUSPENSION_MS = 90 * 1000;
 
 let desfaseMs = 0;
@@ -14,8 +13,9 @@ let comprobado = false;
 let ultimoLatido = Date.now();
 let comprobando = null;
 
-const dos = n => String(n).padStart(2, '0');
-const horaTexto = ms => { const d = new Date(ms); return `${dos(d.getDate())}/${dos(d.getMonth() + 1)} ${dos(d.getHours())}:${dos(d.getMinutes())}`; };
+// Hora real (la del servidor), con la última diferencia medida.
+export const ahoraMs = () => Date.now() + desfaseMs;
+export const ahora = () => new Date(ahoraMs());
 
 export function comprobarReloj() {
     if (comprobando) return comprobando;
@@ -27,57 +27,37 @@ export function comprobarReloj() {
             const servidor = Date.parse(respuesta.headers.get('Date') || '');
             if (!Number.isFinite(servidor)) return;
             // El encabezado viene en segundos enteros: se compara con el punto medio del pedido.
-            desfaseMs = servidor + 500 - (antes + despues) / 2;
+            const medido = servidor + 500 - (antes + despues) / 2;
+            // Diferencias de un par de segundos son ruido de la red: no se corrigen.
+            desfaseMs = Math.abs(medido) < 2000 ? 0 : medido;
+            if (Math.abs(medido) >= 60000) console.info(`Reloj de esta computadora corrido ${Math.round(medido / 60000)} min: se usa la hora del servidor.`);
             comprobado = true;
         } catch {
-            // Sin conexión no se puede saber; se mantiene lo último que se comprobó.
+            // Sin conexión no se puede medir; se mantiene la última diferencia.
         } finally {
             comprobando = null;
-            actualizarAviso();
         }
     })();
     return comprobando;
 }
 
-// true si se sabe que la hora de esta computadora está mal.
-export const relojDesfasado = () => comprobado && Math.abs(desfaseMs) > MAXIMO_DESFASE_MS;
-// true si la hora se comprobó y está bien (para lo que el sistema hace solo, sin que nadie lo pida).
-export const relojConfirmado = () => comprobado && !relojDesfasado() && Date.now() - ultimoLatido < SALTO_SUSPENSION_MS;
-
-export function textoRelojDesfasado() {
-    const minutos = Math.round(Math.abs(desfaseMs) / 60000);
-    return `La hora de esta computadora está mal: marca ${horaTexto(Date.now())} y la hora real es ${horaTexto(Date.now() + desfaseMs)} `
-        + `(${minutos >= 60 ? `${Math.floor(minutos / 60)} h ${minutos % 60} min` : `${minutos} min`} de diferencia). `
-        + 'Hasta que la corrijas, desde esta computadora no se registran marcas ni cambios de horario.';
-}
-
-function actualizarAviso() {
-    let aviso = document.getElementById('aviso-reloj');
-    if (!relojDesfasado()) {
-        aviso?.remove();
-        return;
-    }
-    if (!aviso) {
-        aviso = document.createElement('div');
-        aviso.id = 'aviso-reloj';
-        aviso.setAttribute('role', 'alert');
-        document.body.appendChild(aviso);
-    }
-    aviso.innerHTML = `<i class="bi bi-clock-history"></i><span>${textoRelojDesfasado()}</span>
-        <button type="button" onclick="comprobarRelojAhora()">Ya la corregí</button>`;
-}
-
-window.comprobarRelojAhora = () => comprobarReloj();
+// true si la hora se midió y la computadora no se acaba de despertar de una suspensión:
+// recién ahí el sistema hace las tareas automáticas (cerrar descansos, faltas del día anterior).
+export const relojConfirmado = () => comprobado && Date.now() - ultimoLatido < SALTO_SUSPENSION_MS;
 
 export function iniciarControlReloj() {
     comprobarReloj();
     setInterval(comprobarReloj, CADA_CUANTO_MS);
-    // Latido: detecta que la computadora se despertó de una suspensión y vuelve a comprobar enseguida.
+    // Latido: detecta que la computadora se despertó de una suspensión y vuelve a medir enseguida.
     setInterval(() => {
-        const ahora = Date.now();
-        const salto = ahora - ultimoLatido > SALTO_SUSPENSION_MS;
-        ultimoLatido = ahora;
-        if (salto) comprobarReloj();
+        const ahoraLocal = Date.now();
+        const salto = ahoraLocal - ultimoLatido > SALTO_SUSPENSION_MS;
+        ultimoLatido = ahoraLocal;
+        if (salto) {
+            // Hasta volver a medir, las tareas automáticas esperan.
+            comprobado = false;
+            comprobarReloj();
+        }
     }, 15 * 1000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) comprobarReloj(); });
     window.addEventListener('online', () => comprobarReloj());

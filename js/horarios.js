@@ -1,6 +1,7 @@
 import { state } from './state.js';
 import { getUserCollection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, runTransaction } from './firebase.js';
 import { showNotification, showAlert, showConfirm, parseCantidad, formatCantidad, panelHandlers, marcarBloqueListo } from './ui.js';
+import { iniciarControlReloj, relojDesfasado, relojConfirmado, textoRelojDesfasado } from './reloj.js';
 import { htmlAdjuntos, botonAdjuntos, refrescarAdjuntosAbiertos, eliminarAsistenciaConAdjuntos, prepararAdjuntos, problemaDelAdjunto } from './adjuntos.js';
 
 // ---- Reglas del módulo ----
@@ -223,6 +224,44 @@ function jornadaEn(momento) {
 
 const jornadaActual = () => jornadaEn(new Date());
 
+// ---- Protección contra datos viejos y relojes mal puestos ----
+// Una computadora que estuvo suspendida o sin conexión puede tener en pantalla datos de hace horas,
+// o la hora corrida. Antes de guardar se lee el registro actual de la base (transacción) y se verifica
+// que la hora de la computadora coincida con la del servidor (reloj.js).
+
+// Si la hora de esta computadora está mal, avisa y no deja seguir.
+function relojImpide() {
+    if (!relojDesfasado()) return false;
+    showAlert(textoRelojDesfasado(), 'danger');
+    return true;
+}
+
+// Versión de un registro: cambia con cada escritura (todas guardan actualizadoEn o ultimaMarca).
+const msDe = v => v?.toMillis ? v.toMillis() : v instanceof Date ? v.getTime() : Number(v) || 0;
+const versionDe = reg => reg ? `${msDe(reg.actualizadoEn)}|${Number(reg.ultimaMarca) || 0}` : 'nuevo';
+
+const MENSAJE_REGISTRO_CAMBIO = 'Este registro cambió hace instantes en otra computadora o por una marca del lector. '
+    + 'La pantalla ya se actualizó: revisalo y volvé a guardar.';
+
+// Error con un texto para mostrar tal cual al usuario.
+function errorParaMostrar(texto) {
+    const error = new Error(texto);
+    error.paraMostrar = texto;
+    return error;
+}
+
+// Comprueba en la base que los registros sigan como estaban cuando se armaron los cambios (versionDe)
+// o que todavía no existan ('nuevo'). Si alguno cambió, lanza un error para mostrar.
+async function verificarSinCambios(versiones) {
+    await runTransaction(state.db, async tx => {
+        for (const { id, version } of versiones) {
+            const snap = await tx.get(doc(getUserCollection('asistencia'), id));
+            const actual = snap.exists() ? versionDe(snap.data()) : 'nuevo';
+            if (actual !== version) throw errorParaMostrar(MENSAJE_REGISTRO_CAMBIO);
+        }
+    });
+}
+
 // ---- Días laborables: sábados hasta el mediodía; domingos y feriados no se trabaja (y nadie figura como faltante) ----
 const feriadosVigentes = () => Array.isArray(configHorario.feriados) ? configHorario.feriados : FERIADOS_NACIONALES;
 export const feriadoDe = fecha => feriadosVigentes().find(f => f.fecha === fecha) || null;
@@ -364,6 +403,75 @@ function datosJornada(reg, cambios = {}) {
     });
 }
 
+// ---- Aprobación de horas extras ----
+// Las extras que salen de las marcas no suman hasta que alguien las aprueba: quedarse de más puede ser
+// por otra cosa (por ejemplo, una reunión el día de cobro). La aprobación guarda cuántas horas se aprobaron:
+// si después cambian (se corrige la salida), vuelven a quedar pendientes.
+// Los días anteriores a esta fecha ya se liquidaron así: cuentan como aprobados.
+const INICIO_APROBACION_EXTRAS = '2026-12-01';
+
+// '' (sin extras), 'pendiente', 'aprobada' o 'rechazada'.
+function estadoExtras(reg) {
+    const horas = parseCantidad(reg?.horasExtras);
+    if (!(horas > 0)) return '';
+    if (reg.fecha && reg.fecha < INICIO_APROBACION_EXTRAS) return 'aprobada';
+    const revision = reg.extrasRevision;
+    if (revision && Math.abs(parseCantidad(revision.horas) - horas) < 0.01) return revision.estado === 'rechazada' ? 'rechazada' : 'aprobada';
+    return 'pendiente';
+}
+
+const extrasQueCuentan = reg => estadoExtras(reg) === 'aprobada' ? parseCantidad(reg.horasExtras) : 0;
+const puedeAprobarExtras = () => window.pestanaHorarioPermitida?.('reportes') !== false;
+
+// Texto corto de las extras de un día para avisos, Excel e impresión.
+function textoExtras(reg) {
+    const estado = estadoExtras(reg);
+    if (!estado) return '';
+    const horas = horasExtraTexto(reg.horasExtras);
+    return estado === 'aprobada' ? horas : estado === 'rechazada' ? `${horas} no aprobadas` : `${horas} a aprobar`;
+}
+
+window.horariosRevisarExtras = async function(asistenciaId, estado) {
+    const reg = state.asistenciaData.find(a => a.id === asistenciaId);
+    if (!reg || !puedeAprobarExtras()) return;
+    const extrasRevision = estado
+        ? { estado, horas: parseCantidad(reg.horasExtras), por: state.usuario?.nombre || state.usuario?.usuario || '', en: new Date() }
+        : null;
+    try {
+        await updateDoc(doc(getUserCollection('asistencia'), asistenciaId), { extrasRevision, actualizadoEn: new Date() });
+        if (estado) showNotification(estado === 'aprobada'
+            ? `Horas extras de <strong>${escapeHtml(reg.operarioNombre)}</strong> aprobadas: suman ${horasExtraTexto(reg.horasExtras)}.`
+            : `Horas extras de <strong>${escapeHtml(reg.operarioNombre)}</strong> no aprobadas: no se cuentan.`, 'success');
+    } catch (e) {
+        console.error('No se pudo guardar la revisión de las horas extras', e);
+        showAlert('No se pudo guardar. Probá de nuevo.', 'danger');
+    }
+};
+
+// Celda "Extras" del detalle por día: pendientes con Aprobar / No aprobar; las revisadas, con opción de cambiar.
+function htmlCeldaExtras(r) {
+    const estado = estadoExtras(r);
+    if (!estado) return '—';
+    const horas = `+${horasExtraTexto(r.horasExtras)}`;
+    const gestiona = puedeAprobarExtras() && r.fecha >= INICIO_APROBACION_EXTRAS;
+    const por = r.extrasRevision?.por ? ` por ${r.extrasRevision.por}` : '';
+    if (estado === 'aprobada') {
+        return `<span class="badge badge-extra-horas" title="Aprobadas${escapeHtml(por)}: suman">${horas}</span>`
+            + (gestiona ? `<button type="button" class="hor-extras-cambiar" title="Aprobadas${escapeHtml(por)}. Tocá para quitar la aprobación" onclick="horariosRevisarExtras('${r.id}', null)">Aprobadas · deshacer</button>` : '');
+    }
+    if (estado === 'rechazada') {
+        return `<span class="badge hor-extras-rechazada" title="No aprobadas${escapeHtml(por)}: no suman">${horas}</span>`
+            + (gestiona ? `<button type="button" class="hor-extras-cambiar" title="No aprobadas${escapeHtml(por)}. Tocá para volver a revisar" onclick="horariosRevisarExtras('${r.id}', null)">No aprobadas · deshacer</button>` : '');
+    }
+    return `<span class="badge hor-extras-pendiente" title="Pendientes de aprobación: todavía no suman">${horas}</span>`
+        + (gestiona
+            ? `<div class="hor-extras-acciones">
+                <button type="button" class="hor-extras-aprobar" title="Aprobar: las horas suman" onclick="horariosRevisarExtras('${r.id}', 'aprobada')"><i class="bi bi-check-lg"></i>Aprobar</button>
+                <button type="button" class="hor-extras-rechazar" title="No aprobar: no se cuentan" onclick="horariosRevisarExtras('${r.id}', 'rechazada')"><i class="bi bi-x-lg"></i>No</button>
+              </div>`
+            : '<small class="d-block text-muted">A aprobar</small>');
+}
+
 // Qué hace la próxima marca de un operario: así funcionará con un lector de huella o tarjeta.
 // entrada → (pasadas N horas) descanso → fin del descanso → salida. Antes de N horas, la marca es la salida.
 function proximaMarca(reg, hora) {
@@ -426,19 +534,30 @@ function textoDescanso(d) {
  */
 async function cerrarDescansosVencidos() {
     const maximo = descansoMaximoMin();
-    if (!maximo || !asistenciaCargada || !configCargada) return;
+    // Solo con la hora comprobada contra el servidor (y no recién despertada de una suspensión).
+    if (!maximo || !asistenciaCargada || !configCargada || !relojConfirmado()) return;
     const { hora, fecha } = jornadaActual();
     const fechas = new Set([fecha, sumarDias(fecha, -1)]);
     const vencidos = state.asistenciaData.filter(reg => fechas.has(reg.fecha) && !reg.salidaMarcada
         && descansoEnCurso(descansosDe(reg))
         && modulo(aMinutos(hora) - aMinutos(descansosDe(reg).at(-1).inicio), 1440) > maximo);
-    for (const reg of vencidos) {
-        const descansos = descansosDe(reg).slice();
-        descansos[descansos.length - 1] = cerrarDescansoAutomatico(descansos[descansos.length - 1]);
+    for (const { id, operarioNombre } of vencidos) {
         try {
-            await updateDoc(doc(getUserCollection('asistencia'), reg.id), { ...datosJornada(reg, { descansos }), actualizadoEn: new Date() });
+            // Se vuelve a leer el registro en la base: la lista de esta computadora puede estar vieja
+            // (por ejemplo, si estuvo suspendida horas) y pisaría la vuelta y la salida que ya marcó el lector.
+            await runTransaction(state.db, async tx => {
+                const ref = doc(getUserCollection('asistencia'), id);
+                const snap = await tx.get(ref);
+                if (!snap.exists()) return;
+                const reg = { id, ...snap.data() };
+                const descansos = descansosDe(reg).slice();
+                if (reg.salidaMarcada || !descansoEnCurso(descansos)) return;
+                if (modulo(aMinutos(jornadaActual().hora) - aMinutos(descansos.at(-1).inicio), 1440) <= maximo) return;
+                descansos[descansos.length - 1] = cerrarDescansoAutomatico(descansos[descansos.length - 1]);
+                tx.update(ref, { ...datosJornada(reg, { descansos }), actualizadoEn: new Date() });
+            });
         } catch (e) {
-            console.error('No se pudo cerrar solo el descanso de', reg.operarioNombre, e);
+            console.error('No se pudo cerrar solo el descanso de', operarioNombre, e);
         }
     }
 }
@@ -550,6 +669,7 @@ export function setupHorariosListeners() {
     });
 
     escucharMarcasLector();
+    iniciarControlReloj();
     // Cierra solos los descansos que pasaron el máximo sin marcar la vuelta.
     setInterval(cerrarDescansosVencidos, 60 * 1000);
     // Al pasar la medianoche, el día anterior sin marcas queda como falta.
@@ -763,7 +883,7 @@ function renderizarEnPlanta(jornada) {
         if (reg.salidaMarcada) {
             const extras = parseCantidad(reg.horasExtras);
             const autorizada = reg.salidaAutorizada ? ` · autorizada por ${escapeHtml(reg.salidaAutorizada.por || '')}` : '';
-            lineas.push(`<span class="hor-salida hor-retirado"><i class="bi ${reg.salidaAutorizada ? 'bi-person-check' : 'bi-door-closed'}"></i>Salió ${escapeHtml(reg.salidaMarcada)}${autorizada} · ${horasTexto(reg.horasTrabajadas)}${extras > 0 ? ` + ${horasExtraTexto(extras)} extra` : ''}</span>`);
+            lineas.push(`<span class="hor-salida hor-retirado"><i class="bi ${reg.salidaAutorizada ? 'bi-person-check' : 'bi-door-closed'}"></i>Salió ${escapeHtml(reg.salidaMarcada)}${autorizada} · ${horasTexto(reg.horasTrabajadas)}${extras > 0 ? ` + ${escapeHtml(textoExtras(reg))} extra` : ''}</span>`);
         }
 
         return `
@@ -827,11 +947,17 @@ function cambiosDeMarca(reg, hora) {
     };
 }
 
+// La marca se arma sobre el registro actual de la base, no sobre lo que muestra la pantalla.
 async function aplicarMarca(reg, hora) {
-    const resultado = cambiosDeMarca(reg, hora);
-    if (!resultado) return null;
-    await updateDoc(doc(getUserCollection('asistencia'), reg.id), resultado.guardar);
-    return resultado;
+    return runTransaction(state.db, async tx => {
+        const ref = doc(getUserCollection('asistencia'), reg.id);
+        const snap = await tx.get(ref);
+        if (!snap.exists()) throw errorParaMostrar(MENSAJE_REGISTRO_CAMBIO);
+        const resultado = cambiosDeMarca(conToleranciaVigente({ id: reg.id, ...snap.data() }), hora);
+        if (!resultado) return null;
+        tx.update(ref, resultado.guardar);
+        return resultado;
+    });
 }
 
 function mensajeMarca(nombre, accion, hora, datos) {
@@ -844,21 +970,22 @@ function mensajeMarca(nombre, accion, hora, datos) {
     const extras = parseCantidad(datos.horasExtras);
     const ultimoDescanso = datos.descansos?.[datos.descansos.length - 1];
     const nota = ultimoDescanso?.automatico ? ` El descanso se cerró automáticamente a las ${ultimoDescanso.fin}.` : '';
-    return `<strong>${escapeHtml(nombre)}</strong> salió a las ${hora}: ${horasTexto(datos.horasTrabajadas)}${extras > 0 ? ` + ${horasExtraTexto(extras)} extra` : ''}.${nota}`;
+    return `<strong>${escapeHtml(nombre)}</strong> salió a las ${hora}: ${horasTexto(datos.horasTrabajadas)}${extras > 0 ? ` + ${horasExtraTexto(extras)} extra (a aprobar)` : ''}.${nota}`;
 }
 
 window.horariosMarcar = async function(asistenciaId) {
     const reg = state.asistenciaData.find(a => a.id === asistenciaId);
-    if (!reg || operariosMarcando.has(reg.operarioId)) return;
+    if (!reg || operariosMarcando.has(reg.operarioId) || relojImpide()) return;
     const { hora } = jornadaActual();
     operariosMarcando.add(reg.operarioId);
     try {
         const resultado = await aplicarMarca(reg, hora);
         if (resultado) showNotification(mensajeMarca(reg.operarioNombre, resultado.accion, hora, resultado.datos), resultado.accion === 'salida' ? 'success' : 'info');
+        else showAlert(`${escapeHtml(reg.operarioNombre)} ya tiene la jornada cerrada (la pantalla estaba desactualizada).`, 'warning');
         return resultado?.accion || null;
     } catch (e) {
         console.error('Error registrando la marca:', e);
-        showAlert('No se pudo registrar. Revisá la conexión y volvé a intentar.', 'danger');
+        showAlert(e.paraMostrar || 'No se pudo registrar. Revisá la conexión y volvé a intentar.', 'danger');
     } finally {
         operariosMarcando.delete(reg.operarioId);
     }
@@ -956,32 +1083,50 @@ window.horariosGuardarSalida = async function() {
         showAlert('Elegí el motivo de la salida.', 'warning');
         return;
     }
+    if (relojImpide()) return;
 
-    const anteriores = ordenarSalidas(reg.entrada, salidasDe(reg));
-    let salidas;
-    if (vuelve) {
-        const ultima = anteriores[anteriores.length - 1];
-        const notaFinal = [ultima.nota, nota && `Al volver: ${nota}`].filter(Boolean).join(' · ');
-        salidas = [...anteriores.slice(0, -1), { ...ultima, reingreso: hora, nota: notaFinal }];
-    } else {
-        salidas = ordenarSalidas(reg.entrada, [...anteriores, { salida: hora, reingreso: '', motivo, nota }]);
+    // Las salidas se arman sobre el registro actual de la base, no sobre lo que muestra la pantalla.
+    const armarSalidas = actual => {
+        const anteriores = ordenarSalidas(actual.entrada, salidasDe(actual));
+        if (vuelve) {
+            const ultima = anteriores[anteriores.length - 1];
+            if (!ultima || ultima.reingreso) throw errorParaMostrar(MENSAJE_REGISTRO_CAMBIO);
+            const notaFinal = [ultima.nota, nota && `Al volver: ${nota}`].filter(Boolean).join(' · ');
+            return [...anteriores.slice(0, -1), { ...ultima, reingreso: hora, nota: notaFinal }];
+        }
+        return ordenarSalidas(actual.entrada, [...anteriores, { salida: hora, reingreso: '', motivo, nota }]);
+    };
+    let error;
+    try {
+        error = validarSalidas(reg.entrada, armarSalidas(reg));
+    } catch (e) {
+        error = e.paraMostrar || 'No se pudo armar la salida.';
     }
-    const error = validarSalidas(reg.entrada, salidas);
     if (error) {
         showAlert(error, 'warning');
         return;
     }
 
-    const datos = datosJornada(reg, { salidas });
+    let datos;
     guardandoSalida = true;
     try {
-        // Se guarda también la clasificación vigente de la llegada para que las horas no se ajusten dos veces.
-        await updateDoc(doc(getUserCollection('asistencia'), reg.id), {
-            ...datos,
-            estado: reg.estado,
-            minutosTarde: parseCantidad(reg.minutosTarde),
-            minutosTolerancia: parseCantidad(reg.minutosTolerancia),
-            actualizadoEn: new Date()
+        await runTransaction(state.db, async tx => {
+            const ref = doc(getUserCollection('asistencia'), reg.id);
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw errorParaMostrar(MENSAJE_REGISTRO_CAMBIO);
+            const actual = conToleranciaVigente({ id: reg.id, ...snap.data() });
+            const salidas = armarSalidas(actual);
+            const problema = validarSalidas(actual.entrada, salidas);
+            if (problema) throw errorParaMostrar(problema);
+            datos = datosJornada(actual, { salidas });
+            // Se guarda también la clasificación vigente de la llegada para que las horas no se ajusten dos veces.
+            tx.update(ref, {
+                ...datos,
+                estado: actual.estado,
+                minutosTarde: parseCantidad(actual.minutosTarde),
+                minutosTolerancia: parseCantidad(actual.minutosTolerancia),
+                actualizadoEn: new Date()
+            });
         });
         const ultima = datos.salidas[datos.salidas.length - 1];
         const mensaje = vuelve
@@ -991,7 +1136,7 @@ window.horariosGuardarSalida = async function() {
         bootstrap.Modal.getInstance(document.getElementById('modalSalidaJornada'))?.hide();
     } catch (e) {
         console.error('Error guardando salida:', e);
-        showAlert('No se pudo guardar. Revisá la conexión y volvé a intentar.', 'danger');
+        showAlert(e.paraMostrar || 'No se pudo guardar. Revisá la conexión y volvé a intentar.', 'danger');
     } finally {
         guardandoSalida = false;
     }
@@ -1076,7 +1221,7 @@ function fijarTarjetaOcupada(operarioId, ocupada) {
 // Guarda el registro de la jornada; al llegar el snapshot el operario sale solo de la lista.
 async function registrarEnJornada(operarioId, armarDatos) {
     const op = state.operariosData.find(o => o.id === operarioId);
-    if (!op || operariosRegistrando.has(operarioId)) return;
+    if (!op || operariosRegistrando.has(operarioId) || relojImpide()) return;
 
     const jornada = jornadaActual();
     if (state.asistenciaData.some(a => a.operarioId === operarioId && a.fecha === jornada.fecha)) {
@@ -1093,22 +1238,30 @@ async function registrarEnJornada(operarioId, armarDatos) {
     operariosRegistrando.add(operarioId);
     fijarTarjetaOcupada(operarioId, true);
     try {
-        await setDoc(doc(getUserCollection('asistencia'), docId), {
-            operarioId,
-            operarioNombre: op.nombre,
-            operarioPuesto: op.puesto || '',
-            fecha: jornada.fecha,
-            ...datos,
-            observaciones,
-            motivo: datos.estado.includes('falta') ? observaciones : '',
-            actualizadoEn: new Date()
+        // Solo si el día sigue sin registro en la base (el lector u otra computadora pueden haberlo cargado recién).
+        await runTransaction(state.db, async tx => {
+            const ref = doc(getUserCollection('asistencia'), docId);
+            const snap = await tx.get(ref);
+            if (snap.exists() && !esFaltaAutomatica(snap.data())) {
+                throw errorParaMostrar(`${op.nombre} ya está registrado en esta jornada (la pantalla estaba desactualizada).`);
+            }
+            tx.set(ref, {
+                operarioId,
+                operarioNombre: op.nombre,
+                operarioPuesto: op.puesto || '',
+                fecha: jornada.fecha,
+                ...datos,
+                observaciones,
+                motivo: datos.estado.includes('falta') ? observaciones : '',
+                actualizadoEn: new Date()
+            });
         });
         showNotification(`<strong>${escapeHtml(op.nombre)}</strong>: ${mensaje}
             <button type="button" class="hor-deshacer" onclick="horariosDeshacerRegistro('${docId}', this)">Deshacer</button>`, tipo, 8000);
     } catch (e) {
         console.error('Error registrando asistencia:', e);
         fijarTarjetaOcupada(operarioId, false);
-        showAlert(`No se pudo registrar a ${escapeHtml(op.nombre)}. Revisá la conexión y volvé a intentar.`, 'danger');
+        showAlert(e.paraMostrar ? escapeHtml(e.paraMostrar) : `No se pudo registrar a ${escapeHtml(op.nombre)}. Revisá la conexión y volvé a intentar.`, 'danger');
     } finally {
         operariosRegistrando.delete(operarioId);
     }
@@ -1697,7 +1850,7 @@ export function resumenEquipoDelMes() {
 }
 
 function calcularResumen(registros) {
-    const r = { presentes: 0, tolerancias: 0, tardes: 0, minutosTarde: 0, justificadas: 0, injustificadas: 0, francos: 0, horasNormales: 0, horasExtras: 0, diasConSalidas: 0, retiros: 0 };
+    const r = { presentes: 0, tolerancias: 0, tardes: 0, minutosTarde: 0, justificadas: 0, injustificadas: 0, francos: 0, horasNormales: 0, horasExtras: 0, extrasPendientes: 0, diasExtrasPendientes: 0, diasConSalidas: 0, retiros: 0 };
     registros.forEach(reg => {
         const salidas = salidasDe(reg);
         if (salidas.length) r.diasConSalidas++;
@@ -1711,7 +1864,12 @@ function calcularResumen(registros) {
         else if (reg.estado === 'falta_injustificada') r.injustificadas++;
         else if (reg.estado === 'franco') r.francos++;
         r.horasNormales += parseCantidad(reg.horasTrabajadas);
-        r.horasExtras += parseCantidad(reg.horasExtras);
+        // Solo suman las extras aprobadas; las pendientes se informan aparte.
+        r.horasExtras += extrasQueCuentan(reg);
+        if (estadoExtras(reg) === 'pendiente') {
+            r.extrasPendientes += parseCantidad(reg.horasExtras);
+            r.diasExtrasPendientes++;
+        }
     });
     r.trabajados = r.presentes + r.tolerancias + r.tardes;
     const laborables = r.trabajados + r.justificadas + r.injustificadas;
@@ -1795,6 +1953,11 @@ function programarFaltasAutomaticas() {
 
 async function crearFaltasAutomaticas() {
     if (!personalCargado || !asistenciaCargada || !configCargada || !state.usuario) return;
+    // Con la hora mal, "ayer" sería otro día: no se crea nada hasta comprobarla.
+    if (!relojConfirmado()) {
+        if (!relojDesfasado()) setTimeout(programarFaltasAutomaticas, 60 * 1000);
+        return;
+    }
     // Las crea solo quien gestiona el horario (no hace falta que lo hagan todas las computadoras).
     if (window.pestanaHorarioPermitida?.('reportes') === false) return;
     const pendientes = [];
@@ -2116,6 +2279,8 @@ window.horariosGuardarFaltaJustificada = async function() {
     boton.disabled = true;
     boton.innerHTML = `<span class="spinner-border spinner-border-sm me-1"></span>${archivo ? 'Subiendo…' : 'Guardando…'}`;
     try {
+        // Qué hacer con cada día se decidió con lo que muestra la pantalla: se comprueba que en la base siga igual.
+        await verificarSinCambios([...aMarcar, ...aAdjuntar].map(({ fecha, reg }) => ({ id: reg?.id || `${fecha}_${op.id}`, version: versionDe(reg) })));
         const batch = writeBatch(state.db);
         const adjuntos = archivo || textoLink
             ? await prepararAdjuntos({ archivo, textoLink, descripcion, operarioId: op.id, fecha: dias[0].fecha }, batch)
@@ -2272,6 +2437,10 @@ function renderizarKpisReporte(r) {
     escribirTexto('rep-kpi-dias-trabajados', r.trabajados);
     escribirTexto('rep-kpi-horas-normales', horasTexto(r.horasNormales));
     escribirTexto('rep-kpi-horas-extras', horasExtraTexto(r.horasExtras));
+    escribirTexto('rep-kpi-extras-detalle', r.diasExtrasPendientes
+        ? `+${horasExtraTexto(r.extrasPendientes)} a aprobar (${r.diasExtrasPendientes} día${r.diasExtrasPendientes === 1 ? '' : 's'})`
+        : 'Aprobadas');
+    document.getElementById('rep-kpi-extras-detalle')?.classList.toggle('hor-kpi-aviso', r.diasExtrasPendientes > 0);
     escribirTexto('rep-kpi-tolerancias', r.tolerancias);
     escribirTexto('rep-kpi-tardes', r.tardes);
     escribirTexto('rep-kpi-tardes-detalle', r.minutosTarde > 0 ? `${formatearMinutos(r.minutosTarde)} en total` : 'Sin demoras');
@@ -2431,7 +2600,6 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
     tbody.innerHTML = filas.map(({ fecha, r }) => {
         if (!r) return filaFaltaSinRegistro(fecha, opId);
         const info = ESTADOS[r.estado] || ESTADOS.sin_registrar;
-        const extras = parseCantidad(r.horasExtras);
         const tarde = parseCantidad(r.minutosTarde);
         const tolerancia = parseCantidad(r.minutosTolerancia);
         return `
@@ -2443,7 +2611,7 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
                     : esFaltaAutomatica(r) ? '<small class="d-block text-muted mt-1">Sin marcas</small>' : ''}</td>
                 <td data-label="Horario">${htmlHorario(r)}</td>
                 <td data-label="Horas" class="text-end">${horasTexto(r.horasTrabajadas)}</td>
-                <td data-label="Extras" class="text-end">${extras > 0 ? `<span class="badge badge-extra-horas">+${horasExtraTexto(extras)}</span>` : '—'}</td>
+                <td data-label="Extras" class="text-end">${htmlCeldaExtras(r)}</td>
                 <td data-label="Tardanza" class="text-center">${tarde > 0 ? `<span class="badge badge-asistencia-tarde">${formatearMinutos(tarde)}</span>` : tolerancia > 0 ? `<span class="badge badge-asistencia-tolerancia">${formatearMinutos(tolerancia)}</span>` : '—'}</td>
                 <td data-label="Descanso" class="text-center">${htmlMinutosDescanso(r)}</td>
                 <td data-label="Observaciones">${r.observaciones || r.motivo || (!salidasDe(r).length && r.estado !== 'falta_injustificada') ? `<small>${escapeHtml(r.observaciones || r.motivo || '—')}</small>` : ''}${htmlSalidas(salidasDe(r))}${r.ausenciaId && r.ausenciaDesde !== r.ausenciaHasta
@@ -2480,7 +2648,7 @@ window.horariosExportarCSV = function() {
     };
     const numero = valor => formatCantidad(parseCantidad(valor), 2).replace('.', ',');
     const filas = [
-        ['Fecha', 'Turno', 'Estado', 'Entrada', 'Salida', 'Horas normales', 'Horas extras', 'Minutos tarde', 'Descanso', 'Salidas durante la jornada', 'Observaciones'].map(celda).join(';'),
+        ['Fecha', 'Turno', 'Estado', 'Entrada', 'Salida', 'Horas normales', 'Horas extras aprobadas', 'Extras sin aprobar', 'Minutos tarde', 'Descanso', 'Salidas durante la jornada', 'Observaciones'].map(celda).join(';'),
         ...registros.map(r => [
             celda(formatearFechaCorta(r.fecha)),
             celda(turnoDeRegistro(r)),
@@ -2488,7 +2656,8 @@ window.horariosExportarCSV = function() {
             celda(r.entrada),
             celda(r.salida),
             celda(horaReloj(r.horasTrabajadas)),
-            celda(horasExtraTexto(r.horasExtras)),
+            celda(extrasQueCuentan(r) > 0 ? horasExtraTexto(extrasQueCuentan(r)) : ''),
+            celda(estadoExtras(r) === 'pendiente' || estadoExtras(r) === 'rechazada' ? textoExtras(r) : ''),
             numero(r.minutosTarde),
             celda(textoDescansos(r)),
             celda([...salidasDe(r).map(s => textoSalida(s)), ...(r.salidaAutorizada ? [textoSalidaAutorizada(r)] : [])].join(' | ')),
@@ -2561,7 +2730,7 @@ window.horariosImprimirReporte = function() {
                     <td>${ESTADOS[reg.estado]?.label || escapeHtml(reg.estado)}</td>
                     <td>${reg.entrada && reg.salida ? `${reg.entrada} a ${reg.salida}` : '—'}</td>
                     <td>${horaReloj(reg.horasTrabajadas)}</td>
-                    <td>${parseCantidad(reg.horasExtras) > 0 ? `+${horasExtraTexto(reg.horasExtras)}` : '—'}</td>
+                    <td>${estadoExtras(reg) === 'aprobada' ? `+${horasExtraTexto(reg.horasExtras)}` : textoExtras(reg) || '—'}</td>
                     <td>${parseCantidad(reg.minutosTarde) > 0 ? formatearMinutos(parseCantidad(reg.minutosTarde)) : '—'}</td>
                     <td>${escapeHtml([...salidasDe(reg).map(s => textoSalida(s)), reg.observaciones || reg.motivo].filter(Boolean).join(' · ') || '—')}</td>
                 </tr>`).join('') || '<tr><td colspan="8">Sin registros en el período.</td></tr>'}
@@ -2862,6 +3031,8 @@ window.horariosAbrirModalEditarAsistencia = function(asistenciaId) {
     const reg = state.asistenciaData.find(a => a.id === asistenciaId);
     if (!reg) return;
     asistenciaNueva = null;
+    // Cómo estaba el registro al abrir la ventana: si cambia antes de guardar, no se pisa.
+    versionEnEdicion = versionDe(reg);
     completarModalAsistencia({ id: asistenciaId, nombre: reg.operarioNombre || 'Operario', reg, fecha: reg.fecha || '', permiteEliminar: true });
 };
 
@@ -2869,6 +3040,7 @@ window.horariosAbrirModalNuevaAsistencia = function(fecha) {
     const op = operariosParaReporte().find(o => o.id === state.horariosReporteOperarioId);
     if (!op) return;
     asistenciaNueva = { operarioId: op.id, operarioNombre: op.nombre, operarioPuesto: op.puesto || '' };
+    versionEnEdicion = 'nuevo';
     completarModalAsistencia({ id: '', nombre: op.nombre, reg: null, fecha, permiteEliminar: false });
 };
 
@@ -2993,9 +3165,18 @@ window.horariosGuardarEdicionAsistencia = async function() {
         observaciones,
         actualizadoEn: new Date()
     };
+    // Extras cargadas o corregidas a mano por quien gestiona: quedan aprobadas por esa cantidad.
+    if (datos.horasExtras > 0 && Math.abs(datos.horasExtras - parseCantidad(reg?.horasExtras)) >= 0.01 && puedeAprobarExtras()) {
+        datos.extrasRevision = { estado: 'aprobada', horas: datos.horasExtras, por: state.usuario?.nombre || state.usuario?.usuario || '', en: new Date() };
+    }
 
     try {
         const nuevoRef = doc(getUserCollection('asistencia'), `${fecha}_${base.operarioId}`);
+        // Lo que se ve en la ventana se cargó al abrirla: si desde entonces el registro cambió en la base
+        // (llegó una marca, otra computadora lo editó), no se guarda encima.
+        const versiones = [{ id: reg?.id || nuevoRef.id, version: reg ? versionEnEdicion : 'nuevo' }];
+        if (reg && fecha !== reg.fecha) versiones.push({ id: nuevoRef.id, version: 'nuevo' });
+        await verificarSinCambios(versiones);
         if (!reg) {
             await setDoc(nuevoRef, { ...asistenciaNueva, ...datos });
         } else if (fecha === reg.fecha) {
@@ -3012,9 +3193,16 @@ window.horariosGuardarEdicionAsistencia = async function() {
         bootstrap.Modal.getInstance(document.getElementById('modalEditarAsistencia'))?.hide();
     } catch (e) {
         console.error('Error guardando asistencia:', e);
-        showAlert('No se pudo guardar la asistencia.', 'danger');
+        if (e.paraMostrar) {
+            // Se cierra para que, al volver a abrirlo, muestre el registro actualizado.
+            bootstrap.Modal.getInstance(document.getElementById('modalEditarAsistencia'))?.hide();
+            showAlert(`${escapeHtml(e.paraMostrar)} No se guardó lo que editaste.`, 'warning');
+        } else {
+            showAlert('No se pudo guardar la asistencia.', 'danger');
+        }
     }
 };
+let versionEnEdicion = 'nuevo';
 
 // Eliminar sin otra ventana encima: el primer toque arma el botón ("Tocá de nuevo para eliminar")
 // y el segundo, dentro de unos segundos, borra. Si no se confirma, el botón vuelve a la normalidad.

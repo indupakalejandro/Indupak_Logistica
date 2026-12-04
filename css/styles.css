@@ -1862,6 +1862,7 @@
         .hor-texto-presente { color: var(--hor-presente); }
         .hor-texto-tolerancia { color: var(--hor-tolerancia); }
         .hor-texto-tarde { color: var(--hor-tarde); }
+        .hor-texto-extra { color: var(--hor-extra); font-weight: 600; }
 
         .hor-salidas { display: flex; flex-direction: column; gap: 0.2rem; }
         .hor-salida { display: inline-flex; align-items: flex-start; gap: 0.35rem; font-size: 0.76rem; line-height: 1.3; color: var(--hor-suave); }

@@ -2029,7 +2029,7 @@ function actualizarVistaReporteSeleccionado() {
 
     const desde = state.horariosReporteDesde;
     const hasta = state.horariosReporteHasta;
-    const registros = registrosDelOperario(opId, desde, hasta).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const registros = registrosDelOperario(opId, desde, hasta).sort((a, b) => b.fecha.localeCompare(a.fecha) || esTurnoAdicional(b) - esTurnoAdicional(a));
     const resumen = calcularResumen(registros);
     const sinConfirmar = faltasSinConfirmar(op, desde, hasta, registros);
 
@@ -2746,7 +2746,8 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
     const filas = [
         ...visibles.map(r => ({ fecha: r.fecha, r })),
         ...pendientes.map(fecha => ({ fecha, r: null }))
-    ].sort((a, b) => b.fecha.localeCompare(a.fecha));
+    // Más nuevo arriba: en el mismo día, el turno adicional (posterior) va encima del principal.
+    ].sort((a, b) => b.fecha.localeCompare(a.fecha) || esTurnoAdicional(b.r) - esTurnoAdicional(a.r));
 
     tbody.innerHTML = filas.map(({ fecha, r }) => {
         if (!r) return filaFaltaSinRegistro(fecha, opId);
@@ -2790,7 +2791,7 @@ window.horariosExportarCSV = function() {
 
     const desde = state.horariosReporteDesde;
     const hasta = state.horariosReporteHasta;
-    const registros = registrosDelOperario(op.id, desde, hasta).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const registros = registrosDelOperario(op.id, desde, hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || esTurnoAdicional(a) - esTurnoAdicional(b));
     if (registros.length === 0) {
         showAlert('No hay registros para exportar en este período.', 'warning');
         return;
@@ -2838,7 +2839,7 @@ window.horariosImprimirReporte = function() {
 
     const desde = state.horariosReporteDesde;
     const hasta = state.horariosReporteHasta;
-    const registros = registrosDelOperario(op.id, desde, hasta).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const registros = registrosDelOperario(op.id, desde, hasta).sort((a, b) => a.fecha.localeCompare(b.fecha) || esTurnoAdicional(a) - esTurnoAdicional(b));
     const r = calcularResumen(registros);
 
     let cont = document.getElementById('horarios-print-container');
@@ -3351,7 +3352,13 @@ window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) 
     };
     if (adicional) {
         // Turno adicional: todas sus horas son extras (a aprobar) y no cuenta como día trabajado aparte.
-        datos.horasExtras = Number((parseCantidad(datos.horasTrabajadas) + parseCantidad(datos.horasExtras)).toFixed(2));
+        // Se calculan con el horario cargado (entrada, salida, descanso), no sumando los campos de la ventana:
+        // al editarlo de nuevo, "Horas norm." se recalcula sola y se contaría dos veces.
+        const salidaCargada = leer('salida') || salidaProgramada;
+        datos.horasExtras = recalcularJornada({
+            entrada, fecha, salidaProgramada: salidaCargada, salidas, descansos,
+            salidaMarcada: seFue ? '' : salidaCargada, adicional: true
+        }).horasExtras;
         datos.horasTrabajadas = 0;
         datos.estado = 'presente';
         datos.minutosTarde = 0;

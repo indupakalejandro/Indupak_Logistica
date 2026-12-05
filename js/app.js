@@ -15,6 +15,7 @@ import { renderizarTablaAnalisis } from './analisis.js';
 import { renderizarBobinasPanel, initBobinas, sincronizarCartBar } from './bobinas.js';
 import { initTermos } from './termos.js';
 import { setupHorariosListeners, renderizarHorariosPanel } from './horarios.js';
+import { iniciarActualizacionAutomatica } from './actualizacion.js';
 
 // Versión del sistema. Las novedades se escriben en el modal #modalVersionInfo de index.html;
 // al cambiar este número, el modal se muestra una vez a cada usuario.
@@ -395,6 +396,10 @@ initFirebase(function onAuthReady() {
     }
 });
 
+
+// Cuando se sube una versión nueva, la página se actualiza sola (sin Shift+F5 y sin volver a ingresar).
+if (document.readyState === 'complete') iniciarActualizacionAutomatica();
+else window.addEventListener('load', iniciarActualizacionAutomatica, { once: true });
 
 // --- DOMContentLoaded ---
 document.addEventListener('DOMContentLoaded', function() {

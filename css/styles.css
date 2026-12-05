@@ -2755,6 +2755,8 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .hor-cambiar-falta:hover, .hor-cambiar-falta:focus-visible { background: var(--hor-relleno); color: var(--cambiar); border-color: var(--cambiar); }
 .hor-cambiar-justificada { --cambiar: var(--hor-justificada); }
 .hor-cambiar-franco { --cambiar: var(--hor-franco); }
+/* La confirmación siempre por encima de otra ventana abierta (por ejemplo, la de editar asistencia) */
+#customConfirmModal { z-index: 1070; }
 /* Horas extras a aprobar */
 .hor-extras-pendiente { background: transparent !important; color: var(--hor-tolerancia) !important; border: 1px dashed var(--hor-tolerancia); }
 .hor-extras-rechazada { background: transparent !important; color: var(--hor-suave) !important; border: 1px solid var(--hor-linea); text-decoration: line-through; }

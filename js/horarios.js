@@ -2772,6 +2772,10 @@ function renderizarHistorialReporte(registros, sinConfirmar = []) {
                     <button class="btn btn-sm btn-outline-primary py-0 px-2" title="Editar registro" aria-label="Editar registro del ${formatearFechaCorta(r.fecha)}" onclick="horariosAbrirModalEditarAsistencia('${r.id}')">
                         <i class="bi bi-pencil-fill" style="font-size:0.75rem;"></i>
                     </button>
+                    ${esPresencia(r.estado) && !esTurnoAdicional(r) && !state.asistenciaData.some(a => a.id === idAsistencia(r.fecha, r.operarioId, true))
+                        ? `<button class="btn btn-sm btn-outline-secondary py-0 px-2 mt-1 d-block mx-auto" title="Agregar un turno adicional este día (cubrió otro turno)" aria-label="Agregar turno adicional el ${formatearFechaCorta(r.fecha)}" onclick="horariosAbrirTurnoAdicionalDia('${r.operarioId}', '${r.fecha}')">
+                        <i class="bi bi-plus-lg" style="font-size:0.75rem;"></i>
+                    </button>` : ''}
                 </td>
             </tr>`;
     }).join('');
@@ -3184,7 +3188,20 @@ window.horariosAbrirModalEditarAsistencia = function(asistenciaId) {
     asistenciaNueva = null;
     // Cómo estaba el registro al abrir la ventana: si cambia antes de guardar, no se pisa.
     versionEnEdicion = versionDe(reg);
-    completarModalAsistencia({ id: asistenciaId, nombre: reg.operarioNombre || 'Operario', reg, fecha: reg.fecha || '', permiteEliminar: true });
+    completarModalAsistencia({ id: asistenciaId, nombre: `${reg.operarioNombre || 'Operario'}${esTurnoAdicional(reg) ? ' · turno adicional' : ''}`, reg, fecha: reg.fecha || '', permiteEliminar: true });
+};
+
+// Cargar a mano un segundo turno en un día que ya trabajó (por ejemplo, cubrió el turno noche).
+window.horariosAbrirTurnoAdicionalDia = function(operarioId, fecha) {
+    const op = operariosParaReporte().find(o => o.id === operarioId);
+    if (!op) return;
+    if (state.asistenciaData.some(a => a.id === idAsistencia(fecha, operarioId, true))) {
+        showAlert(`${escapeHtml(op.nombre)} ya tiene un turno adicional el ${formatearFechaCorta(fecha)}: editalo con su lápiz.`, 'warning');
+        return;
+    }
+    asistenciaNueva = { operarioId: op.id, operarioNombre: op.nombre, operarioPuesto: op.puesto || '', turnoAdicional: true };
+    versionEnEdicion = 'nuevo';
+    completarModalAsistencia({ id: '', nombre: `${op.nombre} · turno adicional`, reg: null, fecha, permiteEliminar: false });
 };
 
 window.horariosAbrirModalNuevaAsistencia = function(fecha) {
@@ -3243,7 +3260,7 @@ window.horariosCambiarEstadoModal = function(porUsuario = false) {
 
 window.horariosCalcularHorasModal = recalcularHorasModal;
 
-window.horariosGuardarEdicionAsistencia = async function() {
+window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) {
     const id = document.getElementById('edit-asistencia-id').value;
     const reg = state.asistenciaData.find(a => a.id === id);
     const base = reg || asistenciaNueva;
@@ -3290,9 +3307,20 @@ window.horariosGuardarEdicionAsistencia = async function() {
         && (reg?.salidaMarcada || inputSalida.value !== programadaTurno) ? inputSalida.value : '';
     const salidaProgramada = seFue || salidaMarcada ? programadaTurno : inputSalida.value;
 
-    const adicional = esTurnoAdicional(reg);
-    if (fecha !== reg?.fecha && state.asistenciaData.some(a => a.id !== id && a.operarioId === base.operarioId && a.fecha === fecha && esTurnoAdicional(a) === adicional)) {
-        showAlert(`Este operario ya tiene un registro el ${formatearFechaCorta(fecha)}. Editá ese día o elegí otra fecha.`, 'warning');
+    const adicional = comoAdicional === true || esTurnoAdicional(reg) || !!asistenciaNueva?.turnoAdicional;
+    const otrosDelDia = state.asistenciaData.filter(a => a.id !== id && a.operarioId === base.operarioId && a.fecha === fecha);
+    if (fecha !== reg?.fecha && otrosDelDia.some(a => esTurnoAdicional(a) === adicional)) {
+        const principal = otrosDelDia.find(a => !esTurnoAdicional(a));
+        const yaTieneAdicional = otrosDelDia.some(esTurnoAdicional);
+        // Ese día ya trabajó: lo que se carga puede ser un segundo turno (cubrió otro turno).
+        if (!adicional && !yaTieneAdicional && esPresencia(estado) && principal && esPresencia(principal.estado)) {
+            showConfirm(`${escapeHtml(base.operarioNombre || 'Este operario')} ya tiene registrado el ${formatearFechaCorta(fecha)} `
+                + `(entrada ${escapeHtml(principal.entrada || '—')}). ¿Guardar esto como un <strong>turno adicional</strong> de ese día? `
+                + 'Sus horas quedan como extras a aprobar y no cuenta como otro día trabajado.',
+                () => window.horariosGuardarEdicionAsistencia(true));
+            return;
+        }
+        showAlert(`Este operario ya tiene un registro${yaTieneAdicional && adicional ? ' y un turno adicional' : ''} el ${formatearFechaCorta(fecha)}. Editá ese día o elegí otra fecha.`, 'warning');
         return;
     }
 
@@ -3321,8 +3349,18 @@ window.horariosGuardarEdicionAsistencia = async function() {
         observaciones,
         actualizadoEn: ahora()
     };
-    // Extras cargadas o corregidas a mano por quien gestiona: quedan aprobadas por esa cantidad.
-    if (datos.horasExtras > 0 && Math.abs(datos.horasExtras - parseCantidad(reg?.horasExtras)) >= 0.01 && puedeAprobarExtras()) {
+    if (adicional) {
+        // Turno adicional: todas sus horas son extras (a aprobar) y no cuenta como día trabajado aparte.
+        datos.horasExtras = Number((parseCantidad(datos.horasTrabajadas) + parseCantidad(datos.horasExtras)).toFixed(2));
+        datos.horasTrabajadas = 0;
+        datos.estado = 'presente';
+        datos.minutosTarde = 0;
+        datos.minutosTolerancia = 0;
+        datos.turnoAdicional = true;
+    }
+    // Extras cargadas o corregidas a mano por quien gestiona: quedan aprobadas por esa cantidad
+    // (las de un turno adicional quedan para aprobar aparte).
+    if (!adicional && datos.horasExtras > 0 && Math.abs(datos.horasExtras - parseCantidad(reg?.horasExtras)) >= 0.01 && puedeAprobarExtras()) {
         datos.extrasRevision = { estado: 'aprobada', horas: datos.horasExtras, por: state.usuario?.nombre || state.usuario?.usuario || '', en: ahora() };
     }
 

@@ -1,13 +1,14 @@
 // js/produccion.js — Panel Producción: análisis de lo cargado en produccion.html.
 //
-// Cada registro es un trabajo terminado (se carga al terminarlo). Las horas de cada trabajo son exactas:
-//  · desde el registro anterior de la misma máquina, o
-//  · si es el primero del turno, desde la entrada fichada del operario en el Control Horario,
-//  descontando los descansos que cayeron en el medio.
+// Cada registro es un trabajo terminado. Las horas de cada trabajo:
+//  · Trabajos nuevos: el operario lo abre y lo cierra en la web de carga → desde el inicio hasta el fin.
+//  · Registros viejos (antes de abrir/cerrar): desde el registro anterior de la misma máquina o,
+//    si es el primero del turno, desde la entrada fichada del operario en el Control Horario.
+//  Los descansos fichados que caen en el medio se descuentan o no, según el interruptor "Descontar descansos".
 // Peso por unidad (g) = ancho(cm) × largo(cm) × espesor(micrones) × densidad 0,92 × 0,0002.
 import { state } from './state.js';
-import { getUserCollection, doc, setDoc, onSnapshot } from './firebase.js';
-import { showNotification, showAlert } from './ui.js';
+import { getUserCollection, doc, setDoc, deleteDoc, onSnapshot } from './firebase.js';
+import { showNotification, showAlert, showConfirm } from './ui.js';
 
 const DENSIDAD = 0.92;
 const MAX_MINUTOS_TRABAJO = 14 * 60;      // más que esto no es un trabajo: no se usa para las horas
@@ -17,6 +18,8 @@ const COLORES = ['#4da3ff', '#ff9f43', '#b48cff', '#2ed3c6', '#ff6b9a', '#ffd166
 
 let registros = [];          // documentos de la colección produccion
 let trabajos = [];           // registros con horas calculadas
+let enCurso = [];            // trabajos abiertos o detenidos ahora (produccionEnCurso)
+let relojEnCurso = null;
 let turnosConfig = TURNOS_POR_DEFECTO;
 let configCarga = { operarios: [], maquinas: [] };
 let escuchando = false, cargado = false, iniciado = false;
@@ -102,13 +105,20 @@ function idDeOperario(r, porNombre) {
 }
 
 // ---------- Cálculo de horas de cada trabajo ----------
+const msDe = v => v && typeof v.toMillis === 'function' ? v.toMillis() : (Number.isFinite(v?.seconds) ? v.seconds * 1000 : null);
+const descontarDescansos = () => $('prod-descanso')?.checked !== false;
+
 function calcularTrabajos() {
+    const descontar = descontarDescansos();
     const fichadas = fichadasPorOperario();
     const porNombre = new Map((state.operariosData || []).map(o => [normalizar(o.nombre), o.id]));
     const lista = registros
         .map(r => {
-            const ms = new Date(`${r.fechaISO}T${r.hora || '00:00:00'}`).getTime();
-            return { ...r, ms, m: medidaDe(r) };
+            // Trabajo abierto y cerrado en la carga: tiene inicio y fin exactos. Si no, la hora es la del final.
+            const iniMs = msDe(r.inicio), finMs = msDe(r.fin);
+            const conInicio = Number.isFinite(iniMs) && Number.isFinite(finMs);
+            const ms = conInicio ? finMs : new Date(`${r.fechaISO}T${r.hora || '00:00:00'}`).getTime();
+            return { ...r, ms, iniMs: conInicio ? iniMs : null, m: medidaDe(r) };
         })
         .filter(r => Number.isFinite(r.ms))
         .sort((a, b) => a.ms - b.ms);
@@ -116,16 +126,22 @@ function calcularTrabajos() {
     const ultimoPorMaquina = new Map();
     for (const r of lista) {
         const opId = idDeOperario(r, porNombre);
-        const fichada = (fichadas.get(opId) || []).find(f => r.ms >= f.entradaMs && r.ms <= f.finMs + 30 * 60000) || null;
-        const anterior = ultimoPorMaquina.get(r.maquina);
-        let inicio = null, fuente = '';
-        if (fichada) {
-            if (anterior !== undefined && anterior >= fichada.entradaMs) { inicio = anterior; fuente = 'anterior'; }
-            else { inicio = fichada.entradaMs; fuente = 'entrada'; }
-        } else if (anterior !== undefined && r.ms - anterior <= MAX_HUECO_SIN_FICHADA_MIN * 60000) {
-            const jAnt = jornadaDeHora(isoDe(new Date(anterior)), new Date(anterior).toTimeString().slice(0, 5));
-            const jAct = jornadaDeHora(r.fechaISO, r.hora);
-            if (jAnt.turno === jAct.turno && jAnt.fecha === jAct.fecha) { inicio = anterior; fuente = 'anterior'; }
+        const deOperario = fichadas.get(opId) || [];
+        let fichada, inicio = null, fuente = '';
+        if (r.iniMs !== null) {
+            inicio = r.iniMs; fuente = 'medido';
+            fichada = deOperario.find(f => r.iniMs <= f.finMs + 30 * 60000 && r.ms >= f.entradaMs - 60 * 60000) || null;
+        } else {
+            fichada = deOperario.find(f => r.ms >= f.entradaMs && r.ms <= f.finMs + 30 * 60000) || null;
+            const anterior = ultimoPorMaquina.get(r.maquina);
+            if (fichada) {
+                if (anterior !== undefined && anterior >= fichada.entradaMs) { inicio = anterior; fuente = 'anterior'; }
+                else { inicio = fichada.entradaMs; fuente = 'entrada'; }
+            } else if (anterior !== undefined && r.ms - anterior <= MAX_HUECO_SIN_FICHADA_MIN * 60000) {
+                const jAnt = jornadaDeHora(isoDe(new Date(anterior)), new Date(anterior).toTimeString().slice(0, 5));
+                const jAct = jornadaDeHora(r.fechaISO, r.hora);
+                if (jAnt.turno === jAct.turno && jAnt.fecha === jAct.fecha) { inicio = anterior; fuente = 'anterior'; }
+            }
         }
         let minutos = null, minutosDescanso = 0;
         if (inicio !== null) {
@@ -135,13 +151,13 @@ function calcularTrabajos() {
                     if (solape > 0) minutosDescanso += solape / 60000;
                 }
             }
-            minutos = (r.ms - inicio) / 60000 - minutosDescanso;
-            if (minutos < 1 || minutos > MAX_MINUTOS_TRABAJO) { minutos = null; fuente = ''; }
+            minutos = (r.ms - inicio) / 60000 - (descontar ? minutosDescanso : 0);
+            if (minutos < 1 || minutos > MAX_MINUTOS_TRABAJO) { minutos = null; fuente = fuente === 'medido' ? 'fuera' : ''; }
         }
         const jornada = fichada?.turno ? { turno: fichada.turno, fecha: fichada.fecha } : jornadaDeHora(r.fechaISO, r.hora);
         const kg = r.unidades_producidas * gramosPorUnidad(r.m) / 1000;
         r.calc = {
-            minutos, fuente, minutosDescanso, sinFichada: !fichada,
+            minutos, fuente, minutosDescanso, descontado: descontar, sinFichada: !fichada,
             uh: minutos ? r.unidades_producidas / (minutos / 60) : null,
             turno: jornada.turno, fechaJornada: jornada.fecha,
             kg, scrap: Number(r.scrap) || 0,
@@ -309,7 +325,7 @@ function pintarGraficos(lista) {
             labels: horas.map(h => `${dos(h)}h`),
             datasets: maquinas.map(maq => ({
                 label: maq, backgroundColor: colorMaquina(maq),
-                data: horas.map(h => lista.filter(t => t.maquina === maq && Number(String(t.hora).slice(0, 2)) === h).reduce((s, t) => s + t.unidades_producidas, 0)),
+                data: horas.map(h => lista.filter(t => t.maquina === maq && new Date(t.ms).getHours() === h).reduce((s, t) => s + t.unidades_producidas, 0)),
             })),
         },
         options: opcionesBase({ x: { stacked: true }, y: { stacked: true } }),
@@ -394,18 +410,83 @@ function pintarGrupos(lista) {
     $('prod-tabla-grupos').innerHTML = cabecera + '<tbody>' + (cuerpo || `<tr><td colspan="${columnas}" class="text-muted">Sin trabajos en este filtro.</td></tr>`) + '</tbody>';
 }
 
-const textoFuente = t => t.calc.fuente === 'entrada' ? 'desde la entrada fichada' : t.calc.fuente === 'anterior' ? 'desde el trabajo anterior' : (t.calc.sinFichada ? 'sin fichada ni trabajo anterior en el turno' : 'tiempo fuera de rango');
+const textoFuente = t => ({
+    medido: 'del inicio al cierre del trabajo en la carga',
+    entrada: 'registro viejo: desde la entrada fichada',
+    anterior: 'registro viejo: desde el trabajo anterior',
+    fuera: 'tiempo fuera de rango (menos de 1 min o más de 14 h)',
+}[t.calc.fuente] || (t.calc.sinFichada ? 'registro viejo sin fichada ni trabajo anterior en el turno' : 'tiempo fuera de rango'));
+const horaCorta = ms => new Date(ms).toTimeString().slice(0, 5);
 function detalleGrupo(ts) {
-    const filas = [...ts].sort((a, b) => b.ms - a.ms).slice(0, 200).map(t => `<tr>
-        <td>${t.fechaISO.split('-').reverse().join('/')}</td><td>${esc(String(t.hora).slice(0, 5))}</td><td>${esc(t.calc.turno)}</td>
+    const admin = esAdmin();
+    const filas = [...ts].sort((a, b) => b.ms - a.ms).slice(0, 200).map(t => {
+        const descanso = t.calc.minutosDescanso >= 1
+            ? ` · descanso en el medio: ${num(t.calc.minutosDescanso)} min (${t.calc.descontado ? 'descontado' : 'contado como trabajo'})` : '';
+        return `<tr>
+        <td>${t.fechaISO.split('-').reverse().join('/')}</td>
+        <td>${t.iniMs !== null ? `${horaCorta(t.iniMs)}–${horaCorta(t.ms)}` : `fin ${esc(String(t.hora).slice(0, 5))}`}</td><td>${esc(t.calc.turno)}</td>
         <td>${esc(t.maquina)}</td><td>${esc(t.operario)}</td><td>${esc(t.codigo)}</td><td>${textoMedida(t.m)}</td>
         <td class="text-end">${num(t.unidades_producidas)}</td>
-        <td class="text-end" title="${esc(textoFuente(t))}${t.calc.minutosDescanso ? ` · descanso descontado: ${num(t.calc.minutosDescanso)} min` : ''}">${t.calc.minutos ? `${num(t.calc.minutos)} min${t.calc.fuente === 'entrada' ? ' ⏱' : ''}` : '—'}</td>
+        <td class="text-end" title="${esc(textoFuente(t) + descanso)}">${t.calc.minutos ? `${num(t.calc.minutos)} min${t.calc.fuente === 'entrada' ? ' ⏱' : ''}${descanso ? ' ☕' : ''}` : '—'}</td>
         <td class="text-end"><b>${num(t.calc.uh)}</b></td><td class="text-end">${num(t.calc.scrap, 2)}</td>
-        <td class="text-muted">${t.editadoEn ? 'corregido' : ''}</td></tr>`).join('');
-    return `<table class="table table-sm mb-0 prod-tabla-detalle"><thead><tr><th>Fecha</th><th>Hora fin</th><th>Turno</th><th>Máquina</th><th>Operario</th><th>Cód.</th><th>Medida</th>
-        <th class="text-end">Unidades</th><th class="text-end">Tiempo</th><th class="text-end">u/h</th><th class="text-end">Scrap kg</th><th></th></tr></thead><tbody>${filas}</tbody></table>
-        <small class="text-muted">⏱ = primer trabajo del turno, medido desde la entrada fichada (sin el descanso). ${ts.length > 200 ? 'Se muestran los últimos 200.' : ''}</small>`;
+        <td class="text-muted">${t.editadoEn ? 'corregido' : ''}</td>
+        ${admin ? `<td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" data-borrar="${esc(t.id)}" title="Borrar este registro"><i class="bi bi-trash"></i></button></td>` : ''}</tr>`;
+    }).join('');
+    return `<table class="table table-sm mb-0 prod-tabla-detalle"><thead><tr><th>Fecha</th><th>Horario</th><th>Turno</th><th>Máquina</th><th>Operario</th><th>Cód.</th><th>Medida</th>
+        <th class="text-end">Unidades</th><th class="text-end">Tiempo</th><th class="text-end">u/h</th><th class="text-end">Scrap kg</th><th></th>${admin ? '<th></th>' : ''}</tr></thead><tbody>${filas}</tbody></table>
+        <small class="text-muted">☕ = hubo un descanso fichado en el medio (pasá el mouse por el tiempo para ver cuánto). ⏱ = registro viejo, medido desde la entrada fichada. ${ts.length > 200 ? 'Se muestran los últimos 200.' : ''}</small>`;
+}
+
+// ---------- Borrar (solo administrador) ----------
+function borrarRegistro(id) {
+    const t = trabajos.find(x => x.id === id);
+    if (!t || !esAdmin()) return;
+    showConfirm(`¿Borrar el trabajo de <b>${esc(t.operario)}</b> en <b>${esc(t.maquina)}</b>, código <b>${esc(t.codigo)}</b> (${textoMedida(t.m)}), del ${t.fechaISO.split('-').reverse().join('/')}: <b>${num(t.unidades_producidas)} unidades</b>?<br><br>No se puede deshacer.`, async ok => {
+        if (!ok) return;
+        try {
+            await deleteDoc(doc(getUserCollection('produccion'), id));
+            showNotification('Registro borrado.', 'success');
+        } catch (e) {
+            console.error('No se pudo borrar el registro:', e);
+            showAlert('No se pudo borrar. Revisá la conexión.', 'danger');
+        }
+    });
+}
+function borrarEnCurso(id) {
+    const t = enCurso.find(x => x.id === id);
+    if (!t || !esAdmin()) return;
+    showConfirm(`¿Borrar el trabajo ${t.estado === 'detenido' ? 'detenido' : 'abierto'} de <b>${esc(t.operario)}</b> en <b>${esc(t.maquina)}</b>, código <b>${esc(t.codigo)}</b>?<br><br>Desaparece de la web de carga y no se registra.`, async ok => {
+        if (!ok) return;
+        try {
+            await deleteDoc(doc(getUserCollection('produccionEnCurso'), id));
+            showNotification('Trabajo borrado.', 'success');
+        } catch (e) {
+            console.error('No se pudo borrar el trabajo abierto:', e);
+            showAlert('No se pudo borrar. Revisá la conexión.', 'danger');
+        }
+    });
+}
+
+// ---------- Trabajos abiertos ahora ----------
+const duracionTexto = ms => { const min = Math.max(0, Math.floor(ms / 60000)); return `${Math.floor(min / 60)}:${dos(min % 60)} h`; };
+function pintarEnCurso() {
+    const cont = $('prod-en-curso');
+    if (!cont) return;
+    if (!enCurso.length) { cont.innerHTML = ''; cont.hidden = true; return; }
+    cont.hidden = false;
+    const admin = esAdmin();
+    const ahora = Date.now();
+    const lista = [...enCurso].sort((a, b) => a.maquina.localeCompare(b.maquina) || a.inicioMs - b.inicioMs);
+    cont.innerHTML = `<h6 class="prod-titulo-seccion">Trabajos abiertos ahora</h6><div class="prod-en-curso-lista">${lista.map(t => {
+        const detenido = t.estado === 'detenido';
+        const fin = detenido && t.detenidoMs ? t.detenidoMs : ahora;
+        return `<div class="prod-en-curso-item${detenido ? ' detenido' : ''}" style="--color:${colorMaquina(t.maquina)}">
+            <div><b>${esc(t.maquina)}</b> · ${esc(t.operario)}</div>
+            <div class="text-muted small">Cód ${esc(t.codigo)} · ${textoMedida(medidaDe(t))} · desde ${horaCorta(t.inicioMs)}</div>
+            <div class="prod-en-curso-reloj">${duracionTexto(fin - t.inicioMs)} ${detenido ? '<span class="badge bg-warning text-dark">detenido, falta cerrarlo</span>' : '<span class="badge bg-success">en marcha</span>'}</div>
+            ${admin ? `<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" data-borrar-en-curso="${esc(t.id)}" title="Borrar este trabajo abierto"><i class="bi bi-trash"></i></button>` : ''}
+        </div>`;
+    }).join('')}</div>`;
 }
 
 // ---------- Render general ----------
@@ -422,11 +503,12 @@ function render() {
     llenarSelect('prod-turno', nombreTurnos(), 'Todos');
     llenarSelect('prod-operario', [...new Set(registros.map(r => r.operario).filter(Boolean))].sort((a, b) => a.localeCompare(b)), 'Todos');
     $('prod-btn-config').hidden = !esAdmin();
+    pintarEnCurso();
     if (!cargado) return;
     calcularTrabajos();
     const lista = filtrar();
     $('prod-estado').textContent = registros.length
-        ? `${num(lista.length)} de ${num(trabajos.length)} trabajos. Las horas se miden desde el trabajo anterior de la misma máquina o, en el primero del turno, desde la entrada fichada sin el descanso.`
+        ? `${num(lista.length)} de ${num(trabajos.length)} trabajos. Las horas van del inicio al cierre de cada trabajo${descontarDescansos() ? ', sin los descansos fichados' : ', con los descansos incluidos'}.`
         : 'Todavía no hay registros de producción. Se cargan desde la web de carga (produccion.html).';
     pintarKpis(resumir(lista));
     pintarMaquinas(lista);
@@ -453,10 +535,11 @@ function fijarPeriodo(valor) {
 
 function exportarCsv() {
     const lista = filtrar();
-    const filas = [['Fecha', 'Hora', 'Jornada', 'Turno', 'Máquina', 'Operario', 'Código', 'Ancho cm', 'Largo cm', 'Espesor mic', 'Unidades', 'Minutos', 'u/h', 'Tiempo medido', 'Producción kg', 'Scrap kg']];
-    for (const t of lista) filas.push([t.fecha, t.hora, t.calc.fechaJornada, t.calc.turno, t.maquina, t.operario, t.codigo,
+    const filas = [['Fecha', 'Inicio', 'Fin', 'Jornada', 'Turno', 'Máquina', 'Operario', 'Código', 'Ancho cm', 'Largo cm', 'Espesor mic', 'Unidades', 'Minutos', 'Descanso min', 'u/h', 'Tiempo medido', 'Producción kg', 'Scrap kg']];
+    for (const t of lista) filas.push([t.fecha, t.iniMs !== null ? horaCorta(t.iniMs) : '', horaCorta(t.ms), t.calc.fechaJornada, t.calc.turno, t.maquina, t.operario, t.codigo,
         t.m?.ancho ?? '', t.m?.largo ?? '', t.m?.espesor ?? '', t.unidades_producidas,
-        t.calc.minutos ? Math.round(t.calc.minutos) : '', t.calc.uh ? Math.round(t.calc.uh) : '', textoFuente(t),
+        t.calc.minutos ? Math.round(t.calc.minutos) : '', Math.round(t.calc.minutosDescanso) || '', t.calc.uh ? Math.round(t.calc.uh) : '',
+        textoFuente(t) + (t.calc.minutosDescanso >= 1 ? (t.calc.descontado ? ' (sin descanso)' : ' (con descanso)') : ''),
         t.calc.kg.toFixed(2), t.calc.scrap]);
     const csv = '﻿' + filas.map(f => f.map(v => `"${String(v).replace(/"/g, '""')}"`).join(';')).join('\r\n');
     const a = document.createElement('a');
@@ -512,6 +595,15 @@ function escuchar() {
         console.error('Error leyendo producción:', error);
         $('prod-estado').textContent = 'No se pudo leer la producción (¿falta publicar las reglas de Firestore?).';
     });
+    onSnapshot(getUserCollection('produccionEnCurso'), snap => {
+        enCurso = snap.docs.map(d => {
+            const t = d.data({ serverTimestamps: 'estimate' });
+            return { ...t, id: d.id, inicioMs: msDe(t.inicio) ?? Date.now(), detenidoMs: msDe(t.detenidoEn) };
+        });
+        pintarEnCurso();
+        clearInterval(relojEnCurso);
+        if (enCurso.length) relojEnCurso = setInterval(() => { if (state.currentActivePanel === 'produccion') pintarEnCurso(); }, 30000);
+    }, error => console.error('Error leyendo trabajos abiertos:', error));
     onSnapshot(getUserCollection('configuracion'), snap => {
         const horario = snap.docs.find(d => d.id === 'controlHorario')?.data();
         turnosConfig = Array.isArray(horario?.turnos) && horario.turnos.length ? horario.turnos : TURNOS_POR_DEFECTO;
@@ -540,7 +632,20 @@ function iniciarUnaVez() {
         const elegidos = new Set([...$('prod-config-operarios').querySelectorAll('input:checked')].map(i => i.value));
         pintarOperariosConfig(elegidos);
     });
+    const descanso = $('prod-descanso');
+    descanso.checked = localStorage.getItem('prodDescontarDescansos') !== 'no';
+    descanso.addEventListener('change', () => {
+        localStorage.setItem('prodDescontarDescansos', descanso.checked ? 'si' : 'no');
+        renderPronto();
+    });
+    $('prod-en-curso').addEventListener('click', e => {
+        const boton = e.target.closest('[data-borrar-en-curso]');
+        if (boton) borrarEnCurso(boton.dataset.borrarEnCurso);
+    });
     $('prod-tabla-grupos').addEventListener('click', e => {
+        const borrar = e.target.closest('[data-borrar]');
+        if (borrar) return borrarRegistro(borrar.dataset.borrar);
+        if (e.target.closest('.prod-detalle')) return;
         const encabezado = e.target.closest('[data-orden]');
         if (encabezado) {
             const campo = encabezado.dataset.orden;

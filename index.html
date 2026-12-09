@@ -1075,7 +1075,7 @@
         <div class="prod-cabecera">
             <div>
                 <h4 class="mb-0"><i class="bi bi-bar-chart me-2"></i>Producción</h4>
-                <small class="text-muted" id="prod-subtitulo">Cada registro es un trabajo terminado. Las horas salen del registro anterior de la misma máquina o de la entrada fichada.</small>
+                <small class="text-muted" id="prod-subtitulo">Cada registro es un trabajo que el operario abrió y cerró en la web de carga: las horas van del inicio al cierre.</small>
             </div>
             <div class="d-flex gap-2 flex-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="produccion.html" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Web de carga</a>
@@ -1105,11 +1105,17 @@
                     <label>Turno<select id="prod-turno" class="form-select form-select-sm"></select></label>
                     <label>Operario<select id="prod-operario" class="form-select form-select-sm"></select></label>
                     <label class="prod-buscar">Código o medida<input type="search" id="prod-buscar" class="form-control form-control-sm" placeholder="Ej: 1045 o 45x60"></label>
+                    <div class="form-check form-switch prod-interruptor" title="Si está prendido, el tiempo de los descansos fichados que caen en medio de un trabajo no cuenta como tiempo de trabajo.">
+                        <input class="form-check-input" type="checkbox" role="switch" id="prod-descanso" checked>
+                        <label class="form-check-label" for="prod-descanso">Descontar descansos</label>
+                    </div>
                 </div>
             </div>
         </div>
 
         <div class="prod-estado text-muted" id="prod-estado">Cargando producción…</div>
+
+        <div class="prod-en-curso" id="prod-en-curso" hidden></div>
 
         <div class="prod-kpis" id="prod-kpis"></div>
 

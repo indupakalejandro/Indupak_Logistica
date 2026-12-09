@@ -637,6 +637,7 @@ export function setupHorariosListeners() {
         programarFaltasAutomaticas();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
+        if (state.currentActivePanel === 'produccion') panelHandlers['produccion']?.();
     }, error => {
         console.error('Error fetching personal:', error);
         showAlert('No se pudo cargar el personal. Recargá la página.', 'danger');
@@ -651,6 +652,7 @@ export function setupHorariosListeners() {
         refrescarAdjuntosAbiertos();
         if (state.currentActivePanel === 'horarios') renderizarHorariosPanel();
         if (state.currentActivePanel === 'dashboard') panelHandlers['dashboardPersonal']?.();
+        if (state.currentActivePanel === 'produccion') panelHandlers['produccion']?.();
     }, error => {
         console.error('Error fetching asistencia:', error);
         marcarBloqueListo('personal');

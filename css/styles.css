@@ -2782,7 +2782,17 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .prod-filtros-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .prod-filtros-grilla label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; opacity: .9; margin: 0; }
 .prod-filtros-grilla .prod-buscar { grid-column: span 2; }
+.prod-filtros-grilla .prod-interruptor { align-self: end; margin: 0 0 6px; padding-left: 2.6em; }
+.prod-filtros-grilla .prod-interruptor label { display: inline; font-size: .85rem; }
 .prod-estado { font-size: .82rem; margin: 4px 2px 12px; }
+.prod-en-curso { margin-bottom: 18px; }
+.prod-en-curso[hidden] { display: none; }
+.prod-en-curso-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.prod-en-curso-item { position: relative; background: var(--card-bg); border: 1px solid var(--input-border); border-left: 5px solid var(--color); border-radius: 10px; padding: 8px 12px; }
+.prod-en-curso-item.detenido { border-color: #ffc145; border-left-color: var(--color); animation: prod-parpadeo 1.2s ease-in-out infinite; }
+.prod-en-curso-item [data-borrar-en-curso] { position: absolute; top: 6px; right: 6px; }
+.prod-en-curso-reloj { font-weight: 700; font-variant-numeric: tabular-nums; margin-top: 2px; }
+@keyframes prod-parpadeo { 50% { box-shadow: 0 0 0 3px rgba(255,193,69,.45); } }
 .prod-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
 .prod-kpi { background: var(--card-bg); border: 1px solid var(--input-border); border-radius: 12px; padding: 10px 12px; }
 .prod-kpi-titulo { font-size: .75rem; opacity: .75; text-transform: uppercase; letter-spacing: .03em; }

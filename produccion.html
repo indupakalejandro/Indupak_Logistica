@@ -86,6 +86,15 @@ input { font: inherit; }
 }
 .campo input::placeholder { color: #3d4552; }
 .campo input[readonly] { color: var(--verde); }
+#campo-medida { grid-column: span 3; }
+#campo-scrap, #campo-unidades { grid-column: span 2; }
+.medida-partes { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr); align-items: end; column-gap: 8px; }
+.parte { min-width: 0; }
+.parte small { display: block; font-size: 11px; letter-spacing: 1px; color: var(--suave); font-weight: 600; }
+.parte:focus-within small { color: var(--acento); }
+.parte input { border-bottom: 2px solid var(--borde); }
+.parte input:focus { border-bottom-color: var(--acento); }
+.por { color: var(--suave); font-size: clamp(20px, 3.4vh, 30px); font-weight: 700; padding-bottom: 6px; }
 .recordada { font-size: 11px; letter-spacing: .3px; color: var(--verde); background: rgba(31,191,117,.12); border-radius: 6px; padding: 1px 6px; font-weight: 600; display: none; }
 .campo.con-recuerdo .recordada { display: inline; }
 .lapiz { display: none; margin-left: auto; background: var(--panel-2); border: 1px solid var(--borde); border-radius: 8px; padding: 2px 8px; font-size: 13px; color: var(--suave); }
@@ -132,6 +141,10 @@ input { font: inherit; }
 
 @media (max-width: 720px) {
     .campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #campo-codigo, #campo-medida { grid-column: span 2; }
+    #campo-scrap, #campo-unidades { grid-column: span 1; }
+    .campo input { font-size: clamp(24px, 4.4vh, 40px); }
+    .col-hora { display: none; }
     .barra { gap: 6px; }
     .reloj, .quien { display: none; }
     .barra h1 .largo, .btn-chico .txt, .campo .largo { display: none; }
@@ -171,9 +184,15 @@ input { font: inherit; }
             <input id="codigo" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" placeholder="0000" enterkeyhint="next">
         </div>
         <div class="campo" id="campo-medida">
-            <label for="medida">MEDIDA <span class="recordada">Medida recordada</span>
+            <label for="ancho">MEDIDA <span class="recordada">Medida recordada</span>
                 <button class="lapiz" id="btn-lapiz" type="button" title="Corregir la medida">✎</button></label>
-            <input id="medida" maxlength="30" autocomplete="off" autocapitalize="off" placeholder="40x50" enterkeyhint="next">
+            <div class="medida-partes">
+                <div class="parte"><small>ANCHO</small><input id="ancho" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="next"></div>
+                <span class="por">×</span>
+                <div class="parte"><small>LARGO</small><input id="largo" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="next"></div>
+                <span class="por">×</span>
+                <div class="parte"><small>ESPESOR</small><input id="espesor" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="next"></div>
+            </div>
         </div>
         <div class="campo" id="campo-scrap">
             <label for="scrap">SCRAP</label>
@@ -188,10 +207,10 @@ input { font: inherit; }
     <button class="guardar" id="btn-guardar" type="button">GUARDAR PRODUCCIÓN</button>
 
     <section class="historial">
-        <div class="historial-titulo">CARGADOS DESDE QUE SE ABRIÓ ESTA PANTALLA</div>
+        <div class="historial-titulo">ÚLTIMOS 5 REGISTROS</div>
         <table>
             <thead><tr>
-                <th>Hora</th><th class="col-operario">Operario</th><th class="col-maquina">Máquina</th>
+                <th>Fecha</th><th class="col-hora">Hora</th><th class="col-operario">Operario</th><th class="col-maquina">Máquina</th>
                 <th>Cód.</th><th>Medida</th><th class="num">Scrap</th><th class="num">Unid.</th><th></th>
             </tr></thead>
             <tbody id="historial"></tbody>
@@ -208,15 +227,16 @@ input { font: inherit; }
 // Se usa con el usuario "Producción" (o cualquier usuario del sistema). Todo se guarda en la base:
 // los registros (colección "produccion"), las medidas por código ("produccionMedidas") y las listas
 // de operarios y máquinas (configuracion/produccion, se editan desde el panel Producción del sistema).
-// El usuario de producción solo puede AGREGAR registros: no puede ver el historial, ni borrar ni
-// modificar registros (lo controlan las reglas de Firestore).
+// El usuario de producción solo puede AGREGAR registros y ver los últimos 5: no puede ver el resto
+// del historial, ni borrar ni modificar registros (lo controlan las reglas de Firestore).
 // Si se corta internet, lo cargado queda en cola en la PC y se envía solo al volver la conexión.
 // =====================================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
 import {
     initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-    collection, doc, getDoc, setDoc, onSnapshot, serverTimestamp, waitForPendingWrites
+    collection, doc, getDoc, setDoc, onSnapshot, serverTimestamp, waitForPendingWrites,
+    query, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
 
 const app = initializeApp({
@@ -240,19 +260,40 @@ const COLORES_MAQUINA = ['#4da3ff', '#ff9f43', '#b48cff', '#2ed3c6', '#ff6b9a', 
 
 let usuario = null;          // { uid, nombre, rol }
 let config = structuredClone(CONFIG_INICIAL);
-let medidas = {};            // { "1045": "40x50" }
-let cargados = [];           // registros de esta pantalla (no se lee la base)
+let medidas = {};            // { "1045": { ancho: 40, largo: 50, espesor: 100 } }
+let ultimos = [];            // últimos 5 registros de la base (de cualquier PC)
+let errorUltimos = false;
 let enviando = 0;
 let huboRechazo = false;
 let indiceOperario = 0, indiceMaquina = 0;
 let medidaRecordada = false;
 
 const $ = id => document.getElementById(id);
-const $codigo = $('codigo'), $medida = $('medida'), $scrap = $('scrap'), $unidades = $('unidades');
+const $codigo = $('codigo'), $scrap = $('scrap'), $unidades = $('unidades');
+const $ancho = $('ancho'), $largo = $('largo'), $espesor = $('espesor');
+const partesMedida = [$ancho, $largo, $espesor];
 const $campoMedida = $('campo-medida');
 const vibrar = () => { try { navigator.vibrate?.(12); } catch { /* sin vibración */ } };
 const dos = n => String(n).padStart(2, '0');
-const formatoNumero = n => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 2 });
+const formatoNumero = n => Number(n).toLocaleString('es-AR', { maximumFractionDigits: 3 });
+// Número escrito a mano: acepta "2,5" o "2.5"; con punto y coma, el punto es de miles ("1.250,5").
+function leerNumero(texto) {
+    texto = String(texto ?? '').trim();
+    if (!texto) return null;
+    const normal = texto.includes(',') ? texto.replace(/\./g, '').replace(',', '.') : texto;
+    const n = Number(normal);
+    return Number.isFinite(n) ? n : NaN;
+}
+const aTexto = n => n === null || n === undefined ? '' : String(n).replace('.', ',');
+const textoMedida = m => `${m.ancho}x${m.largo}x${m.espesor}`;
+const mostrarMedida = m => `${formatoNumero(m.ancho)} × ${formatoNumero(m.largo)} × ${formatoNumero(m.espesor)}`;
+// Medida guardada en la base: con ancho/largo/espesor, o como texto viejo ("40x50x100").
+function medidaDeDatos(d) {
+    if (!d) return null;
+    if ([d.ancho, d.largo, d.espesor].every(v => typeof v === 'number')) return { ancho: d.ancho, largo: d.largo, espesor: d.espesor };
+    const partes = String(d.medida || '').split(/\s*[x×*]\s*/i).map(leerNumero);
+    return partes.length === 3 && partes.every(n => Number.isFinite(n) && n > 0) ? { ancho: partes[0], largo: partes[1], espesor: partes[2] } : null;
+}
 const escapar = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 // ---------- Sesión ----------
@@ -305,9 +346,19 @@ function escucharBase() {
     }, error => console.error('No se pudieron leer las listas de producción:', error));
     onSnapshot(colMedidas, snap => {
         const nuevas = {};
-        snap.forEach(d => { if (d.data()?.medida) nuevas[d.id] = d.data().medida; });
+        snap.forEach(d => { const m = medidaDeDatos(d.data()); if (m) nuevas[d.id] = m; });
         medidas = nuevas;
     }, error => console.error('No se pudieron leer las medidas:', error));
+    // Últimos 5 registros de la base (de cualquier PC), al instante, incluso los que se están enviando.
+    onSnapshot(query(colProduccion, orderBy('creadoEn', 'desc'), limit(5)), { includeMetadataChanges: true }, snap => {
+        errorUltimos = false;
+        ultimos = snap.docs.map(d => ({ ...d.data({ serverTimestamps: 'estimate' }), pendiente: d.metadata.hasPendingWrites }));
+        pintarHistorial();
+    }, error => {
+        console.error('No se pudieron leer los últimos registros:', error);
+        errorUltimos = true;
+        pintarHistorial();
+    });
 }
 
 // ---------- Operario y máquina ----------
@@ -334,19 +385,23 @@ $('btn-maquina').addEventListener('click', () => {
 // ---------- Código y medida ----------
 function fijarMedidaRecordada(valor) {
     medidaRecordada = valor;
-    $medida.readOnly = valor;
+    partesMedida.forEach(input => { input.readOnly = valor; });
     $campoMedida.classList.toggle('con-recuerdo', valor);
 }
+const limpiarMedida = () => partesMedida.forEach(input => { input.value = ''; });
 function alCompletarCodigo() {
     const codigo = $codigo.value;
-    if (medidas[codigo]) {
-        $medida.value = medidas[codigo];
+    const recordada = medidas[codigo];
+    if (recordada) {
+        $ancho.value = aTexto(recordada.ancho);
+        $largo.value = aTexto(recordada.largo);
+        $espesor.value = aTexto(recordada.espesor);
         fijarMedidaRecordada(true);
         $scrap.focus();
     } else {
-        $medida.value = '';
+        limpiarMedida();
         fijarMedidaRecordada(false);
-        $medida.focus();
+        $ancho.focus();
     }
 }
 $codigo.addEventListener('input', () => {
@@ -354,19 +409,19 @@ $codigo.addEventListener('input', () => {
     if (limpio !== $codigo.value) $codigo.value = limpio;
     quitarError('campo-codigo');
     if (limpio.length === 4) alCompletarCodigo();
-    else if (medidaRecordada) { $medida.value = ''; fijarMedidaRecordada(false); }
+    else if (medidaRecordada) { limpiarMedida(); fijarMedidaRecordada(false); }
 });
 $('btn-lapiz').addEventListener('click', e => {
     e.preventDefault();
     fijarMedidaRecordada(false);
-    $medida.focus(); $medida.select();
+    $ancho.focus(); $ancho.select();
 });
-$medida.addEventListener('input', () => quitarError('campo-medida'));
-$scrap.addEventListener('input', () => {
-    const limpio = $scrap.value.replace(/[^\d.,]/g, '');
-    if (limpio !== $scrap.value) $scrap.value = limpio;
-    quitarError('campo-scrap');
-});
+// Solo números (con coma o punto decimal).
+[...partesMedida, $scrap].forEach(input => input.addEventListener('input', () => {
+    const limpio = input.value.replace(/[^\d.,]/g, '');
+    if (limpio !== input.value) input.value = limpio;
+    quitarError(input === $scrap ? 'campo-scrap' : 'campo-medida');
+}));
 $unidades.addEventListener('input', () => {
     const limpio = $unidades.value.replace(/\D/g, '');
     if (limpio !== $unidades.value) $unidades.value = limpio;
@@ -382,7 +437,10 @@ function alEnter(input, accion) {
     });
 }
 alEnter($codigo, () => { $codigo.value.length === 4 ? alCompletarCodigo() : marcarError('campo-codigo', $codigo); });
-alEnter($medida, () => { $medida.value.trim() ? $scrap.focus() : marcarError('campo-medida', $medida); });
+const parteValida = input => { const n = leerNumero(input.value); return Number.isFinite(n) && n > 0; };
+alEnter($ancho, () => { parteValida($ancho) ? $largo.focus() : marcarError('campo-medida', $ancho); });
+alEnter($largo, () => { parteValida($largo) ? $espesor.focus() : marcarError('campo-medida', $largo); });
+alEnter($espesor, () => { parteValida($espesor) ? $scrap.focus() : marcarError('campo-medida', $espesor); });
 alEnter($scrap, () => $unidades.focus());
 alEnter($unidades, () => guardarProduccion());
 
@@ -395,22 +453,25 @@ const quitarError = idCampo => $(idCampo).classList.remove('invalido');
 
 // ---------- Guardar ----------
 function leerScrap() {
-    const texto = $scrap.value.trim();
-    if (!texto) return 0;
-    // Acepta "2,5" o "2.5"; si hay punto y coma, el punto es de miles ("1.250,5").
-    const normal = texto.includes(',') ? texto.replace(/\./g, '').replace(',', '.') : texto;
-    const n = Number(normal);
+    const n = leerNumero($scrap.value);
+    if (n === null) return 0;
     return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : NaN;
 }
+const leerParte = input => { const n = leerNumero(input.value); return Number.isFinite(n) && n > 0 && n <= 100000 ? Math.round(n * 1000) / 1000 : NaN; };
 
 function guardarProduccion() {
     if (!usuario) return;
     const codigo = $codigo.value;
-    const medida = $medida.value.trim();
+    const medidaNueva = { ancho: leerParte($ancho), largo: leerParte($largo), espesor: leerParte($espesor) };
     const scrap = leerScrap();
     const unidades = Number($unidades.value);
     if (!/^\d{4}$/.test(codigo)) { marcarError('campo-codigo', $codigo); return mostrarAviso('El código tiene que tener 4 números.', true); }
-    if (!medida) { fijarMedidaRecordada(false); marcarError('campo-medida', $medida); return mostrarAviso('Falta la medida.', true); }
+    const parteMal = partesMedida.find(input => !Number.isFinite(leerParte(input)));
+    if (parteMal) {
+        fijarMedidaRecordada(false); marcarError('campo-medida', parteMal);
+        return mostrarAviso(`Falta o está mal el ${parteMal.id} de la medida.`, true);
+    }
+    const medida = textoMedida(medidaNueva);
     if (!Number.isFinite(scrap) || scrap > 100000) { marcarError('campo-scrap', $scrap); return mostrarAviso('Revisá el scrap.', true); }
     if (!Number.isInteger(unidades) || unidades <= 0 || unidades > 10000000) { marcarError('campo-unidades', $unidades); return mostrarAviso('Cargá las unidades producidas (mayor a 0).', true); }
 
@@ -424,34 +485,33 @@ function guardarProduccion() {
         maquina: config.maquinas[indiceMaquina],
         codigo,
         medida,
+        ...medidaNueva,
         scrap,
         unidades_producidas: unidades,
         creadoPor: usuario.uid,
         creadoEn: serverTimestamp(),
     };
-    const registro = { ...datos, estado: 'pendiente' };
-    cargados.push(registro);
 
     // Se escribe en la PC al instante y se envía a la base (si no hay internet, queda en cola).
     enviando++;
     setDoc(doc(colProduccion), datos)
-        .then(() => { registro.estado = 'ok'; })
-        .catch(error => { console.error('Registro rechazado:', error); registro.estado = 'rechazado'; huboRechazo = true; mostrarAviso('El sistema no aceptó un registro. Avisá en la oficina.', true); })
-        .finally(() => { enviando--; pintarEstado(); pintarHistorial(); });
+        .catch(error => { console.error('Registro rechazado:', error); huboRechazo = true; mostrarAviso('El sistema no aceptó un registro. Avisá en la oficina.', true); })
+        .finally(() => { enviando--; pintarEstado(); });
 
     // Código nuevo o medida corregida: se recuerda en la base para todos.
-    if (medidas[codigo] !== medida) {
-        medidas[codigo] = medida;
-        setDoc(doc(colMedidas, codigo), { medida, actualizadoEn: serverTimestamp(), actualizadoPor: usuario.uid })
+    const anterior = medidas[codigo];
+    if (!anterior || textoMedida(anterior) !== medida) {
+        medidas[codigo] = medidaNueva;
+        setDoc(doc(colMedidas, codigo), { medida, ...medidaNueva, actualizadoEn: serverTimestamp(), actualizadoPor: usuario.uid })
             .catch(error => console.error('No se pudo guardar la medida:', error));
     }
 
     // Operario y máquina quedan; el resto se limpia para la próxima corrida.
-    $codigo.value = ''; $medida.value = ''; $scrap.value = ''; $unidades.value = '';
+    $codigo.value = ''; limpiarMedida(); $scrap.value = ''; $unidades.value = '';
     fijarMedidaRecordada(false);
     $codigo.focus();
 
-    pintarHistorial(); pintarEstado();
+    pintarEstado();
     mostrarAviso(`✓ Guardado: ${datos.operario} · ${datos.maquina} · Cód ${codigo} · ${formatoNumero(unidades)} un.`);
 }
 $('btn-guardar').addEventListener('click', guardarProduccion);
@@ -469,23 +529,27 @@ function pintarEstado() {
 window.addEventListener('online', pintarEstado);
 window.addEventListener('offline', pintarEstado);
 
-// ---------- Cargados en esta pantalla ----------
+// ---------- Últimos 5 registros ----------
 function pintarHistorial() {
-    const ultimos = cargados.slice(-5).reverse();
-    const iconos = { ok: ['✓', 'sync-ok', 'Enviado al sistema'], pendiente: ['⏳', 'sync-pendiente', 'Enviando'], rechazado: ['⚠', 'sync-rechazado', 'El sistema no lo aceptó'] };
+    if (errorUltimos && !ultimos.length) {
+        $('historial').innerHTML = '<tr><td class="vacio" colspan="9">No se pueden mostrar los últimos registros (la carga funciona igual).</td></tr>';
+        return;
+    }
     $('historial').innerHTML = ultimos.length ? ultimos.map(r => {
-        const [icono, clase, titulo] = iconos[r.estado] || iconos.pendiente;
+        const [icono, clase, titulo] = r.pendiente ? ['⏳', 'sync-pendiente', 'Enviando'] : ['✓', 'sync-ok', 'En el sistema'];
+        const m = medidaDeDatos(r);
         return `<tr>
-            <td>${r.hora.slice(0, 5)}</td>
+            <td>${escapar(String(r.fecha || '').replace(/\/(\d{2})(\d{2})$/, '/$2'))}</td>
+            <td class="col-hora">${escapar(String(r.hora || '').slice(0, 5))}</td>
             <td class="col-operario">${escapar(r.operario)}</td>
             <td class="col-maquina">${escapar(r.maquina)}</td>
-            <td>${r.codigo}</td>
-            <td>${escapar(r.medida)}</td>
+            <td>${escapar(r.codigo)}</td>
+            <td>${m ? mostrarMedida(m) : escapar(r.medida || '')}</td>
             <td class="num">${formatoNumero(r.scrap)}</td>
             <td class="num"><b>${formatoNumero(r.unidades_producidas)}</b></td>
             <td class="${clase}" title="${titulo}">${icono}</td>
         </tr>`;
-    }).join('') : '<tr><td class="vacio" colspan="8">Sin registros todavía</td></tr>';
+    }).join('') : '<tr><td class="vacio" colspan="9">Sin registros todavía</td></tr>';
 }
 
 // ---------- Aviso ----------

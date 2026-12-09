@@ -503,6 +503,8 @@ function render() {
     llenarSelect('prod-turno', nombreTurnos(), 'Todos');
     llenarSelect('prod-operario', [...new Set(registros.map(r => r.operario).filter(Boolean))].sort((a, b) => a.localeCompare(b)), 'Todos');
     $('prod-btn-config').hidden = !esAdmin();
+    sincronizarOperarios();
+    pintarAvisoConfig();
     pintarEnCurso();
     if (!cargado) return;
     calcularTrabajos();
@@ -550,6 +552,41 @@ function exportarCsv() {
 }
 
 // ---------- Operarios y máquinas de la carga (solo administrador) ----------
+// La web de carga muestra exactamente los operarios y máquinas habilitados acá. Los operarios salen de
+// Personal: si alguno se desactiva, se borra o cambia de nombre, la lista de la carga se actualiza sola
+// (la hace la PC del administrador al abrir este panel, porque la web de carga no puede leer Personal).
+let configLeida = false, ultimaSincronizacion = '';
+function sincronizarOperarios() {
+    if (!esAdmin() || !configLeida || !(state.operariosData || []).length || !configCarga.operarios.length) return;
+    const personal = state.operariosData;
+    const porNombre = new Map(personal.map(p => [normalizar(p.nombre), p]));
+    const nuevos = [];
+    for (const o of configCarga.operarios) {
+        const persona = o.id ? personal.find(p => p.id === o.id) : porNombre.get(normalizar(o.nombre));
+        if (!persona) { if (!o.id) nuevos.push(o); continue; }   // borrado de Personal: se saca (los nombres sueltos viejos se dejan)
+        if (persona.activo === false) continue;                   // desactivado: se saca
+        if (!nuevos.some(n => n.id === persona.id)) nuevos.push({ id: persona.id, nombre: String(persona.nombre).slice(0, 40) });
+    }
+    const antes = JSON.stringify(configCarga.operarios), despues = JSON.stringify(nuevos);
+    if (antes === despues || despues === ultimaSincronizacion) return;
+    ultimaSincronizacion = despues;
+    const sacados = configCarga.operarios.filter(o => !nuevos.some(n => (o.id && n.id === o.id) || n.nombre === o.nombre)).map(o => o.nombre);
+    setDoc(doc(getUserCollection('configuracion'), 'produccion'), { operarios: nuevos }, { merge: true })
+        .then(() => showNotification(sacados.length
+            ? `Web de carga: se sacó a ${sacados.join(', ')} (ya no está activo en Personal).`
+            : 'Web de carga: se actualizaron los nombres de los operarios según Personal.', 'info'))
+        .catch(e => console.error('No se pudo actualizar la lista de operarios de la carga:', e));
+}
+
+function pintarAvisoConfig() {
+    const aviso = $('prod-aviso-config');
+    if (!aviso) return;
+    const falta = [!configCarga.operarios.length && 'operarios', !configCarga.maquinas.length && 'máquinas'].filter(Boolean);
+    aviso.hidden = !configLeida || !falta.length;
+    aviso.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>La web de carga no tiene ${falta.join(' ni ')} habilitados, así que no se puede abrir ningún trabajo.
+        ${esAdmin() ? 'Elegilos en <b>Operarios y máquinas</b>.' : 'Pedile al administrador que los elija.'}`;
+}
+
 function abrirConfig() {
     $('prod-config-maquinas').value = configCarga.maquinas.join('\n');
     $('prod-config-buscar').value = '';
@@ -610,8 +647,9 @@ function escuchar() {
         const carga = snap.docs.find(d => d.id === 'produccion')?.data() || {};
         configCarga = {
             operarios: (Array.isArray(carga.operarios) ? carga.operarios : []).map(o => typeof o === 'string' ? { id: null, nombre: o } : o),
-            maquinas: Array.isArray(carga.maquinas) && carga.maquinas.length ? carga.maquinas : ['Fondo', 'Rudra', 'Lateral'],
+            maquinas: Array.isArray(carga.maquinas) ? carga.maquinas : [],
         };
+        configLeida = true;
         renderPronto();
     }, error => console.error('Error leyendo configuración de producción:', error));
 }

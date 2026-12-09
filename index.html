@@ -1115,6 +1115,8 @@
 
         <div class="prod-estado text-muted" id="prod-estado">Cargando producción…</div>
 
+        <div class="alert alert-warning py-2" id="prod-aviso-config" hidden></div>
+
         <div class="prod-en-curso" id="prod-en-curso" hidden></div>
 
         <div class="prod-kpis" id="prod-kpis"></div>
@@ -1164,6 +1166,8 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
                 </div>
                 <div class="modal-body">
+                    <p class="small text-muted mb-3">La web de carga muestra <b>solo</b> los operarios y máquinas que habilites acá, en este orden.
+                        Si alguien se desactiva o se borra en Personal, sale solo de la lista; si le cambian el nombre, se actualiza.</p>
                     <h6>Máquinas <small class="text-muted">(una por renglón, en el orden del botón)</small></h6>
                     <textarea id="prod-config-maquinas" class="form-control mb-3" rows="4"></textarea>
                     <h6>Operarios <small class="text-muted">(de Personal; así cada trabajo queda unido a su fichada)</small></h6>

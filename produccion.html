@@ -311,8 +311,9 @@ const colEnCurso = collection(db, `${RAIZ}/produccionEnCurso`);
 const colMedidas = collection(db, `${RAIZ}/produccionMedidas`);
 const docConfig = doc(db, `${RAIZ}/configuracion`, 'produccion');
 
-// Operarios: los elige el administrador en el panel Producción, de la lista de Personal ({ id, nombre }).
-const CONFIG_INICIAL = { operarios: [{ id: null, nombre: 'Mauro' }, { id: null, nombre: 'Facundo' }], maquinas: ['Fondo', 'Rudra', 'Lateral'] };
+// Operarios y máquinas: SOLO los que habilita el administrador en el panel Producción → "Operarios y máquinas"
+// (los operarios salen de Personal: { id, nombre }). Sin nada habilitado no se puede abrir ningún trabajo.
+const CONFIG_INICIAL = { operarios: [], maquinas: [] };
 const COLORES_MAQUINA = ['#4da3ff', '#ff9f43', '#b48cff', '#2ed3c6', '#ff6b9a', '#ffd166', '#7bd88f'];
 const VENTANA_MS = 60 * 1000;   // para anular un trabajo recién abierto o corregir uno recién registrado
 const normalizarOperario = o => typeof o === 'string' ? { id: null, nombre: o } : { id: o?.id || null, nombre: String(o?.nombre || '') };
@@ -326,6 +327,7 @@ let errorUltimos = false;
 let enviando = 0;
 let huboRechazo = false;
 let indiceOperario = -1, indiceMaquina = -1;   // -1 = sin elegir
+let configLeida = false;
 let medidaRecordada = false;
 const abiertosAqui = new Map();   // id -> { ms, detuvo: [ids] }: abiertos desde esta PC (se pueden anular 1 minuto)
 let ultimoPropio = null;          // { id, ms, datos }: último registrado desde esta PC (se puede corregir 1 minuto)
@@ -406,9 +408,10 @@ function escucharBase() {
         const actualOperario = config.operarios[indiceOperario]?.nombre, actualMaquina = config.maquinas[indiceMaquina];
         const operarios = (Array.isArray(datos.operarios) ? datos.operarios : []).map(normalizarOperario).filter(o => o.nombre);
         config = {
-            operarios: operarios.length ? operarios : CONFIG_INICIAL.operarios,
-            maquinas: Array.isArray(datos.maquinas) && datos.maquinas.length ? datos.maquinas : CONFIG_INICIAL.maquinas,
+            operarios,
+            maquinas: (Array.isArray(datos.maquinas) ? datos.maquinas : []).map(m => String(m || '').trim()).filter(Boolean),
         };
+        configLeida = true;
         indiceOperario = actualOperario ? config.operarios.findIndex(o => o.nombre === actualOperario) : -1;
         indiceMaquina = actualMaquina ? config.maquinas.indexOf(actualMaquina) : -1;
         pintarSelectores();
@@ -447,10 +450,11 @@ function pintarSelectores(animar) {
     const op = config.operarios[indiceOperario], maq = config.maquinas[indiceMaquina];
     if (!op) indiceOperario = -1;
     if (!maq) indiceMaquina = -1;
-    $('val-operario').textContent = op ? op.nombre : 'Tocá para elegir';
+    const sinLista = lista => !configLeida ? 'Cargando…' : (lista.length ? 'Tocá para elegir' : 'Ninguno habilitado');
+    $('val-operario').textContent = op ? op.nombre : sinLista(config.operarios);
     $('pos-operario').textContent = op && config.operarios.length > 1 ? `${indiceOperario + 1}/${config.operarios.length}` : '';
     $('btn-operario').classList.toggle('vacio', !op);
-    $('val-maquina').textContent = maq || 'Tocá para elegir';
+    $('val-maquina').textContent = maq || sinLista(config.maquinas).replace('Ninguno habilitado', 'Ninguna habilitada');
     $('pos-maquina').textContent = maq && config.maquinas.length > 1 ? `${indiceMaquina + 1}/${config.maquinas.length}` : '';
     $('btn-maquina').classList.toggle('vacio', !maq);
     if (maq) $('btn-maquina').style.setProperty('--color', colorDe(maq)); else $('btn-maquina').style.removeProperty('--color');
@@ -459,10 +463,13 @@ function pintarSelectores(animar) {
         boton.classList.remove('cambio', 'invalido'); void boton.offsetWidth; boton.classList.add('cambio');
     }
 }
+const avisoSinLista = que => mostrarAviso(`No hay ${que} habilitados para la carga. El administrador los elige en el sistema: Producción → Operarios y máquinas.`, true);
 $('btn-operario').addEventListener('click', () => {
+    if (!config.operarios.length) return configLeida && avisoSinLista('operarios');
     vibrar(); indiceOperario = (indiceOperario + 1) % config.operarios.length; pintarSelectores('btn-operario');
 });
 $('btn-maquina').addEventListener('click', () => {
+    if (!config.maquinas.length) return configLeida && avisoSinLista('máquinas');
     vibrar(); indiceMaquina = (indiceMaquina + 1) % config.maquinas.length; pintarSelectores('btn-maquina');
 });
 

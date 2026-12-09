@@ -15,6 +15,8 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.25/jspdf.plugin.autotable.min.js"></script>
     <!-- D3.js para la visualización de datos en el dashboard -->
     <script src="https://d3js.org/d3.v7.min.js"></script>
+    <!-- Gráficos del panel Producción -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
     <!-- tablesort.js for sortable tables -->
     <script src="https://cdn.jsdelivr.net/npm/tablesort@5.3.0/dist/tablesort.min.js"></script>
     <!-- Three.js r128 + OrbitControls para Fundas Termocontraíbles -->
@@ -145,6 +147,9 @@
             <button type="button" class="dock-item dock-secundario" id="nav-termos" data-panel="termos" title="Termo" aria-label="Termo" onclick="irAPanel('termos')">
                 <i class="bi bi-layers dock-icono"></i><i class="bi bi-layers-fill dock-icono-activo"></i><span>Termo</span>
             </button>
+            <button type="button" class="dock-item dock-secundario" id="nav-produccion" data-panel="produccion" title="Producción" aria-label="Producción" onclick="irAPanel('produccion')">
+                <i class="bi bi-bar-chart dock-icono"></i><i class="bi bi-bar-chart-fill dock-icono-activo"></i><span>Producción</span>
+            </button>
             <!-- Solo aparece mientras se está en Configuración (se entra desde el menú de la hora) -->
             <button type="button" class="dock-item dock-secundario dock-solo-activo" id="nav-configuracion" data-panel="configuracion" title="Configuración" aria-label="Configuración" onclick="irAPanel('configuracion')">
                 <i class="bi bi-gear dock-icono"></i><i class="bi bi-gear-fill dock-icono-activo"></i><span>Configuración</span>
@@ -172,6 +177,7 @@
                 <button type="button" class="hoja-mas-item" data-panel="contactos" onclick="irAPanel('contactos')"><i class="bi bi-people"></i><span>Contactos</span></button>
                 <button type="button" class="hoja-mas-item" data-panel="control" onclick="irAPanel('control')"><i class="bi bi-clipboard2-check"></i><span>Control</span></button>
                 <button type="button" class="hoja-mas-item" data-panel="termos" onclick="irAPanel('termos')"><i class="bi bi-layers"></i><span>Termo</span></button>
+                <button type="button" class="hoja-mas-item" data-panel="produccion" onclick="irAPanel('produccion')"><i class="bi bi-bar-chart"></i><span>Producción</span></button>
                 <button type="button" class="hoja-mas-item" data-panel="configuracion" onclick="irAPanel('configuracion')"><i class="bi bi-gear"></i><span>Configuración</span></button>
             </div>
         </div>
@@ -1063,6 +1069,108 @@
 
         </div>
     </main>
+
+    <!-- ===== PANEL PRODUCCIÓN (análisis de lo cargado en produccion.html) ===== -->
+    <main id="panel-produccion" class="container-fluid mt-4 prod-panel" style="display: none;">
+        <div class="prod-cabecera">
+            <div>
+                <h4 class="mb-0"><i class="bi bi-bar-chart me-2"></i>Producción</h4>
+                <small class="text-muted" id="prod-subtitulo">Cada registro es un trabajo terminado. Las horas salen del registro anterior de la misma máquina o de la entrada fichada.</small>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <a class="btn btn-sm btn-outline-secondary" href="produccion.html" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Web de carga</a>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="prod-btn-csv"><i class="bi bi-download me-1"></i>CSV</button>
+                <button type="button" class="btn btn-sm btn-outline-primary solo-admin-prod" id="prod-btn-config"><i class="bi bi-gear me-1"></i>Operarios y máquinas</button>
+            </div>
+        </div>
+
+        <div class="card prod-filtros">
+            <div class="card-body">
+                <div class="prod-filtros-grilla">
+                    <label>Desde<input type="date" id="prod-desde" class="form-control form-control-sm"></label>
+                    <label>Hasta<input type="date" id="prod-hasta" class="form-control form-control-sm"></label>
+                    <label>Período rápido
+                        <select id="prod-periodo" class="form-select form-select-sm">
+                            <option value="">—</option>
+                            <option value="hoy">Hoy</option>
+                            <option value="7">Últimos 7 días</option>
+                            <option value="30">Últimos 30 días</option>
+                            <option value="mes">Este mes</option>
+                            <option value="mesAnterior">Mes anterior</option>
+                            <option value="90">Últimos 90 días</option>
+                            <option value="todo">Todo</option>
+                        </select>
+                    </label>
+                    <label>Máquina<select id="prod-maquina" class="form-select form-select-sm"></select></label>
+                    <label>Turno<select id="prod-turno" class="form-select form-select-sm"></select></label>
+                    <label>Operario<select id="prod-operario" class="form-select form-select-sm"></select></label>
+                    <label class="prod-buscar">Código o medida<input type="search" id="prod-buscar" class="form-control form-control-sm" placeholder="Ej: 1045 o 45x60"></label>
+                </div>
+            </div>
+        </div>
+
+        <div class="prod-estado text-muted" id="prod-estado">Cargando producción…</div>
+
+        <div class="prod-kpis" id="prod-kpis"></div>
+
+        <h6 class="prod-titulo-seccion">Por máquina</h6>
+        <div class="prod-maquinas" id="prod-maquinas"></div>
+
+        <div class="prod-graficos">
+            <div class="card"><div class="card-header"><span id="prod-titulo-evolucion">Unidades por día</span></div><div class="card-body"><canvas id="prod-graf-unidades"></canvas></div></div>
+            <div class="card"><div class="card-header">Unidades por hora, por turno y máquina</div><div class="card-body"><canvas id="prod-graf-turnos"></canvas></div></div>
+            <div class="card"><div class="card-header"><span id="prod-titulo-uh">Unidades por hora en el tiempo</span></div><div class="card-body"><canvas id="prod-graf-uh"></canvas></div></div>
+            <div class="card"><div class="card-header">Unidades terminadas por hora del día</div><div class="card-body"><canvas id="prod-graf-horas"></canvas></div></div>
+        </div>
+
+        <div class="prod-tablas-chicas">
+            <div class="card">
+                <div class="card-header">Por turno</div>
+                <div class="table-responsive"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-turnos"></table></div>
+            </div>
+            <div class="card">
+                <div class="card-header">Por operario</div>
+                <div class="table-responsive"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-operarios"></table></div>
+            </div>
+        </div>
+
+        <div class="card prod-card-grupos">
+            <div class="card-header prod-grupos-cabecera">
+                <span>Por <select id="prod-agrupar" class="form-select form-select-sm d-inline-block w-auto">
+                    <option value="codigo">código</option>
+                    <option value="medida">medida</option>
+                </select></span>
+                <label class="form-check form-check-inline mb-0">
+                    <input type="checkbox" class="form-check-input" id="prod-varias-maquinas"> Solo hechos en más de una máquina
+                </label>
+                <small class="text-muted ms-auto">Tocá un encabezado para ordenar y una fila para ver cada trabajo.</small>
+            </div>
+            <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-grupos"></table></div>
+        </div>
+    </main>
+
+    <!-- Modal: operarios y máquinas de la web de carga -->
+    <div class="modal fade" id="modalProduccionConfig" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Operarios y máquinas de la carga</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <h6>Máquinas <small class="text-muted">(una por renglón, en el orden del botón)</small></h6>
+                    <textarea id="prod-config-maquinas" class="form-control mb-3" rows="4"></textarea>
+                    <h6>Operarios <small class="text-muted">(de Personal; así cada trabajo queda unido a su fichada)</small></h6>
+                    <input type="search" id="prod-config-buscar" class="form-control form-control-sm mb-2" placeholder="Buscar por nombre o puesto">
+                    <div id="prod-config-operarios" class="prod-config-operarios"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="prod-config-guardar">Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- ===== PANEL FUNDAS TERMOCONTRAÍBLES ===== -->
     <main id="panel-termos" class="container mt-4" style="display: none;">

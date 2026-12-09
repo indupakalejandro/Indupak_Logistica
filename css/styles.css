@@ -2775,3 +2775,46 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
     color: var(--hor-suave); font-size: 0.7rem; text-decoration: underline; white-space: nowrap;
 }
 .hor-kpi small.hor-kpi-aviso { color: var(--hor-tolerancia); font-weight: 600; }
+/* ===== Panel Producción ===== */
+.prod-panel { padding-bottom: 110px; max-width: 1500px; }
+.prod-cabecera { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.prod-filtros { margin-bottom: 10px; }
+.prod-filtros-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
+.prod-filtros-grilla label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; opacity: .9; margin: 0; }
+.prod-filtros-grilla .prod-buscar { grid-column: span 2; }
+.prod-estado { font-size: .82rem; margin: 4px 2px 12px; }
+.prod-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.prod-kpi { background: var(--card-bg); border: 1px solid var(--input-border); border-radius: 12px; padding: 10px 12px; }
+.prod-kpi-titulo { font-size: .75rem; opacity: .75; text-transform: uppercase; letter-spacing: .03em; }
+.prod-kpi-valor { font-size: 1.45rem; font-weight: 700; line-height: 1.2; }
+.prod-kpi-nota { font-size: .72rem; opacity: .65; }
+.prod-titulo-seccion { margin: 0 0 8px 2px; opacity: .85; }
+.prod-maquinas { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 18px; }
+.prod-maquina { background: var(--card-bg); border: 1px solid var(--input-border); border-top: 4px solid var(--color); border-radius: 12px; padding: 10px 14px; }
+.prod-maquina-nombre { font-weight: 700; color: var(--color); }
+.prod-maquina-grande { font-size: 1.7rem; font-weight: 800; }
+.prod-maquina-grande small { font-size: .8rem; font-weight: 500; opacity: .7; }
+.prod-maquina dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 6px 0 0; font-size: .82rem; }
+.prod-maquina dt { font-weight: 400; opacity: .75; }
+.prod-maquina dd { margin: 0; text-align: right; font-weight: 600; }
+.prod-graficos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 12px; margin-bottom: 18px; }
+.prod-graficos .card-body { height: 280px; }
+.prod-tablas-chicas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 460px), 1fr)); gap: 12px; margin-bottom: 18px; }
+.prod-tabla { font-size: .85rem; }
+.prod-tabla th { white-space: nowrap; }
+.prod-ordenable { cursor: pointer; user-select: none; }
+.prod-ordenable.activo { color: var(--accent-color); }
+.prod-fila-grupo { cursor: pointer; }
+.prod-fila-grupo.abierta td { background: rgba(96, 208, 64, .12); }
+.prod-mejor { color: var(--accent-color); font-weight: 700; }
+.prod-detalle > td { padding: 8px 14px 14px !important; background: rgba(0, 0, 0, .12); }
+.prod-tabla-detalle { font-size: .8rem; }
+.prod-grupos-cabecera { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.prod-grupos-scroll { max-height: 70vh; overflow: auto; }
+.prod-grupos-scroll thead th { position: sticky; top: 0; background: var(--background-end, #160030); z-index: 1; }
+body.light-mode .prod-grupos-scroll thead th { background: #fff; }
+.prod-config-operarios { max-height: 45vh; overflow: auto; }
+@media (max-width: 600px) {
+    .prod-filtros-grilla .prod-buscar { grid-column: span 1; }
+    .prod-kpi-valor { font-size: 1.2rem; }
+}

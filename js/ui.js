@@ -94,7 +94,7 @@ export const panelHandlers = {};
 
 // Map panel IDs to display names for the dropdown
 // Secciones que en el celular viven en la hoja "Más".
-const SECCIONES_SECUNDARIAS = ['pagos', 'bobinas', 'contactos', 'control', 'termos', 'configuracion'];
+const SECCIONES_SECUNDARIAS = ['pagos', 'bobinas', 'contactos', 'control', 'termos', 'produccion', 'configuracion'];
 
 function marcarSeccionActiva(panelId) {
     document.querySelectorAll('.dock-item[data-panel], .hoja-mas-item[data-panel]').forEach(boton => {
@@ -551,7 +551,7 @@ function updateSearchFilterOptions(panelId) {
         select.innerHTML += '<option value="nombreOperario">Operario</option>';
         select.innerHTML += '<option value="puestoOperario">Puesto</option>';
         state.currentSearchFilter = 'nombreOperario';
-    } else if (panelId === 'termos') {
+    } else if (panelId === 'termos' || panelId === 'produccion') {
         select.innerHTML += '<option value="none">Sin filtro</option>';
         state.currentSearchFilter = 'none';
     } else if (panelId === 'dashboard') {
@@ -584,6 +584,8 @@ window.mostrarPanel = function(panelId, event) {
     const panelHorarios = document.getElementById('panel-horarios');
     if (panelHorarios) panelHorarios.style.display = 'none';
     document.getElementById('panel-termos').style.display = 'none';
+    const panelProduccion = document.getElementById('panel-produccion');
+    if (panelProduccion) panelProduccion.style.display = 'none';
     document.getElementById('panel-configuracion').style.display = 'none';
     // Hide bobinas cart bar when leaving the panel
     const bCartBar = document.getElementById('bobinas-cart-bar');
@@ -633,6 +635,9 @@ window.mostrarPanel = function(panelId, event) {
         document.getElementById('panel-termos').style.display = 'block';
         if (document.getElementById('nav-termos')) document.getElementById('nav-termos').classList.add('active');
         panelHandlers['termos']?.();
+    } else if (panelId === 'produccion') {
+        if (panelProduccion) panelProduccion.style.display = 'block';
+        panelHandlers['produccion']?.();
     } else if (panelId === 'configuracion') {
         document.getElementById('panel-configuracion').style.display = 'block';
         if (document.getElementById('nav-configuracion')) document.getElementById('nav-configuracion').classList.add('active');

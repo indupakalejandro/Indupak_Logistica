@@ -60,7 +60,8 @@ const SECCIONES = [
     { id: 'bobinas', label: 'Bobinas', icon: 'bi-record-circle' },
     { id: 'contactos', label: 'Contactos', icon: 'bi-people' },
     { id: 'control', label: 'Control', icon: 'bi-clipboard-check' },
-    { id: 'termos', label: 'Termos', icon: 'bi-layers' }
+    { id: 'termos', label: 'Termos', icon: 'bi-layers' },
+    { id: 'produccion', label: 'Producción (análisis)', icon: 'bi-bar-chart' }
 ];
 const ROLES_EDITABLES = ['rrhh', 'operario'];
 const PERMISOS_POR_DEFECTO = {

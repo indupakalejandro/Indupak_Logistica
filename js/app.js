@@ -16,6 +16,7 @@ import { renderizarBobinasPanel, initBobinas, sincronizarCartBar } from './bobin
 import { initTermos } from './termos.js';
 import { setupHorariosListeners, renderizarHorariosPanel } from './horarios.js';
 import { iniciarActualizacionAutomatica } from './actualizacion.js';
+import { renderizarProduccionPanel } from './produccion.js';
 
 // Versión del sistema. Las novedades se escriben en el modal #modalVersionInfo de index.html;
 // al cambiar este número, el modal se muestra una vez a cada usuario.
@@ -53,6 +54,7 @@ panelHandlers['bobinas'] = function() {
     renderizarBobinasPanel();
 };
 panelHandlers['termos'] = initTermos;
+panelHandlers['produccion'] = renderizarProduccionPanel;
 panelHandlers['horarios'] = renderizarHorariosPanel;
 panelHandlers['renderPagosKilosChart'] = function() {
     const chartEl  = document.getElementById('pagosKilosChart');

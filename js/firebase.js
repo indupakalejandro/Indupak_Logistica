@@ -81,6 +81,11 @@ export function initFirebase(onAuthReady, { alSinSesion, alIngresar, alRechazar,
                 alDebeCambiarClave?.(state.usuario);
                 return;
             }
+            // El usuario de producción no usa el sistema: solo la web de carga.
+            if (perfil.rol === 'produccion') {
+                location.replace('produccion.html');
+                return;
+            }
             const primeraVez = !state.isAuthReady;
             state.isAuthReady = true;
             alIngresar?.(state.usuario);

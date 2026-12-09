@@ -26,6 +26,15 @@ export const ROLES = {
         paneles: ['dashboard', 'insumos', 'faltantes', 'bobinas', 'termos', 'control', 'horarios'],
         pestanasHorario: ['diario'],
         inicio: 'dashboard'
+    },
+    // Para la PC de la fábrica: solo entra a la web de carga de producción (produccion.html).
+    // No ve el sistema ni el historial; solo agrega registros (lo controlan las reglas de Firestore).
+    produccion: {
+        label: 'Producción (solo carga)',
+        descripcion: 'Solo carga datos en la web de producción (produccion.html). No ve el sistema, ni el historial, ni puede borrar o modificar registros.',
+        paneles: [],
+        inicio: null,
+        soloCargaProduccion: true
     }
 };
 
@@ -389,8 +398,8 @@ window.accesosRenderizarUsuarios = function() {
         selectRol.innerHTML = opcionesRol('operario');
         selectRol.onchange = () => {
             const rol = selectRol.value;
-            document.getElementById('nuevo-usuario-rol-ayuda').textContent = rol === 'admin'
-                ? ROLES.admin.descripcion
+            document.getElementById('nuevo-usuario-rol-ayuda').textContent = (rol === 'admin' || rol === 'produccion')
+                ? ROLES[rol].descripcion
                 : `Ve: ${SECCIONES.filter(s => listaDeRol(rol).includes(s.id)).map(s => s.label).join(', ') || 'ninguna sección'}. Se cambia abajo, en "Qué ve cada rol".`;
         };
         selectRol.onchange();

@@ -664,10 +664,14 @@ function filasProductos(lista) {
     });
 }
 let ordenProductosVisible = [];   // para pasar de producto con las flechas de la ficha
+let productosDesplegados = false;   // la tabla de todos los productos arranca plegada
 function pintarProductos(lista) {
     $('prod-btn-nuevo-producto').hidden = !esAdmin();
     const filas = ordenarFilas(filasProductos(lista), ordenes.productos);
     ordenProductosVisible = filas.map(f => f.codigo);
+    $('prod-productos-cuenta').textContent = num(filas.length);
+    $('prod-productos-desplegar').setAttribute('aria-expanded', String(productosDesplegados));
+    $('prod-productos-cuerpo').hidden = !productosDesplegados;
     const th = (c, t, cl) => thOrden('productos', c, t, cl);
     $('prod-tabla-productos').innerHTML = `<thead><tr>${th('codigo', 'Código', '')}${th('medida', 'Medida', '')}${th('nombre', 'Nombre', '')}
         ${th('cortes', 'Cortes')}${th('unidades', 'Unidades')}${th('prom', 'u/h prom.')}${th('max', 'u/h máx.')}${th('min', 'u/h mín.')}
@@ -1000,8 +1004,23 @@ function llenarSelect(id, valores, todos) {
     select.value = valores.includes(actual) ? actual : '';
 }
 
+// Resumen de los filtros en el botón que los pliega ("Últimos 30 días · Rudra · Mañana").
+function pintarResumenFiltros() {
+    const f = leerFiltros();
+    const periodo = $('prod-periodo');
+    const fecha = iso => iso ? iso.split('-').reverse().slice(0, 2).join('/') : '…';
+    const partes = [
+        periodo.value ? periodo.selectedOptions[0].textContent : `${fecha(f.desde)} a ${fecha(f.hasta)}`,
+        f.maquina, f.turno, f.operario, descontarDescansos() ? '' : 'con descansos',
+    ].filter(Boolean);
+    $('prod-filtros-resumen').textContent = partes.join(' · ');
+    const abiertos = !$('prod-filtros').hidden;
+    $('prod-btn-filtros').setAttribute('aria-expanded', String(abiertos));
+}
+
 function render() {
     if (state.currentActivePanel !== 'produccion') return;
+    pintarResumenFiltros();
     llenarSelect('prod-maquina', maquinasPresentes(), 'Todas');
     llenarSelect('prod-turno', nombreTurnos(), 'Todos');
     llenarSelect('prod-operario', [...new Set(registros.map(r => r.operario).filter(Boolean))].sort((a, b) => a.localeCompare(b)), 'Todos');
@@ -1230,6 +1249,16 @@ function iniciarUnaVez() {
     $('prod-btn-nuevo-producto').addEventListener('click', () => abrirProducto(null));
     $('prod-producto-guardar').addEventListener('click', guardarProducto);
     $('prod-producto-eliminar').addEventListener('click', eliminarProducto);
+    $('prod-btn-filtros').addEventListener('click', () => { $('prod-filtros').hidden = !$('prod-filtros').hidden; pintarResumenFiltros(); });
+    const desplegarProductos = e => {
+        if (e.target.closest('button, .prod-modo')) return;   // "Nuevo producto" no pliega
+        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        productosDesplegados = !productosDesplegados;
+        render();
+    };
+    $('prod-productos-desplegar').addEventListener('click', desplegarProductos);
+    $('prod-productos-desplegar').addEventListener('keydown', desplegarProductos);
     const panel = $('panel-produccion');
     panel.addEventListener('click', e => {
         const orden = e.target.closest('[data-ordenar][data-tabla]');

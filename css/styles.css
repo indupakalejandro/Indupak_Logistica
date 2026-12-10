@@ -2782,8 +2782,33 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .prod-filtros-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .prod-filtros-grilla label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; opacity: .9; margin: 0; }
 .prod-filtros-grilla .prod-buscar { grid-column: span 2; }
-.prod-filtros-grilla .prod-interruptor { align-self: end; margin: 0 0 6px; padding-left: 2.6em; }
-.prod-filtros-grilla .prod-interruptor label { display: inline; font-size: .85rem; }
+/* Interruptor de descansos: una caja del mismo alto que los demás filtros */
+.prod-filtros-grilla .prod-interruptor {
+    display: flex; align-items: center; gap: .6rem; margin: 0; padding: 0 .6rem;
+    min-height: calc(1.5em + .5rem + 2px); border: 1px solid var(--input-border); border-radius: var(--bs-border-radius-sm, .25rem);
+    background: var(--input-bg); font-size: .875rem; cursor: pointer;
+}
+.prod-filtros-grilla .prod-interruptor .form-check-input { float: none; margin: 0; width: 2.6em; height: 1.35em; cursor: pointer; flex: none; }
+/* Pestañas arriba y filtros plegados detrás de un botón */
+.prod-barra-vistas { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.prod-barra-vistas .prod-vistas { margin: 0; }
+.prod-btn-filtros {
+    margin-left: auto; display: inline-flex; align-items: center; gap: .45rem; max-width: 100%;
+    padding: .35rem .8rem; border-radius: 999px; border: 1px solid var(--input-border);
+    background: var(--input-bg); color: inherit; font-size: .85rem;
+}
+.prod-btn-filtros:hover, .prod-btn-filtros[aria-expanded="true"] { border-color: var(--accent-color); }
+.prod-btn-filtros #prod-filtros-resumen { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 46ch; opacity: .9; }
+.prod-btn-filtros-flecha { font-size: .75rem; transition: transform .2s ease; }
+.prod-btn-filtros[aria-expanded="true"] .prod-btn-filtros-flecha { transform: rotate(180deg); }
+/* Tabla de productos plegable */
+.prod-plegable-cabecera { cursor: pointer; user-select: none; }
+.prod-plegable-flecha { transition: transform .2s ease; }
+.prod-plegable-cabecera[aria-expanded="true"] .prod-plegable-flecha { transform: rotate(90deg); }
+.prod-plegable-cabecera[aria-expanded="false"] .prod-plegable-ayuda { display: none; }
+/* Selector de la ficha: ancho fijo, las flechas no se mueven */
+.prod-ficha .hor-selector-nombre.prod-ficha-nombre { width: min(380px, 60vw); flex: none; justify-content: space-between; }
+.prod-ficha .prod-ficha-nombre h4 { min-width: 0; flex: 1; }
 .prod-estado { font-size: .82rem; margin: 4px 2px 12px; }
 .prod-en-curso { margin-bottom: 18px; }
 .prod-en-curso[hidden] { display: none; }
@@ -2837,7 +2862,7 @@ body.light-mode .prod-grupos-scroll thead th { background: #fff; }
 .control-rend.verde .control-rend-pct { color: #1fbf75; } .control-rend.amarillo .control-rend-pct { color: #e0a516; } .control-rend.rojo .control-rend-pct { color: #ff5c5c; } .control-rend.record .control-rend-pct { color: #f5c542; }
 .control-rend-datos { font-size: .85rem; opacity: .85; }
 /* Vistas: General / Productos / Trabajos */
-.prod-vistas { gap: 6px; margin: 0 0 14px; }
+.prod-vistas { gap: 6px; margin: 0; }
 .prod-vistas .nav-link { color: inherit; border: 1px solid var(--input-border); }
 .prod-vistas .nav-link.active { background: var(--accent-color); border-color: var(--accent-color); color: #111; font-weight: 600; }
 #prod-vista-productos[hidden], #prod-vista-trabajos[hidden], #prod-vista-general[hidden], #prod-perfil[hidden], #prod-productos-lista[hidden] { display: none; }

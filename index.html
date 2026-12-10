@@ -1085,7 +1085,19 @@
             </div>
         </div>
 
-        <div class="card prod-filtros">
+        <div class="prod-barra-vistas">
+            <ul class="nav nav-pills prod-vistas" id="prod-vistas">
+                <li class="nav-item"><button type="button" class="nav-link active" data-vista="general"><i class="bi bi-speedometer2 me-1"></i>General</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-vista="productos"><i class="bi bi-box-seam me-1"></i>Productos</button></li>
+                <li class="nav-item"><button type="button" class="nav-link" data-vista="trabajos"><i class="bi bi-list-check me-1"></i>Trabajos y rendimiento</button></li>
+            </ul>
+            <!-- Los filtros quedan plegados detrás de este botón; el texto resume lo que está filtrado -->
+            <button type="button" class="prod-btn-filtros" id="prod-btn-filtros" aria-expanded="false" aria-controls="prod-filtros" title="Mostrar u ocultar los filtros">
+                <i class="bi bi-funnel"></i><span id="prod-filtros-resumen">Filtros</span><i class="bi bi-chevron-down prod-btn-filtros-flecha"></i>
+            </button>
+        </div>
+
+        <div class="card prod-filtros" id="prod-filtros" hidden>
             <div class="card-body">
                 <div class="prod-filtros-grilla">
                     <label>Desde<input type="date" id="prod-desde" class="form-control form-control-sm"></label>
@@ -1105,10 +1117,12 @@
                     <label>Máquina<select id="prod-maquina" class="form-select form-select-sm"></select></label>
                     <label>Turno<select id="prod-turno" class="form-select form-select-sm"></select></label>
                     <label>Operario<select id="prod-operario" class="form-select form-select-sm"></select></label>
-                    <div class="form-check form-switch prod-interruptor" title="Si está prendido, el tiempo de los descansos fichados que caen en medio de un trabajo no cuenta como tiempo de trabajo.">
-                        <input class="form-check-input" type="checkbox" role="switch" id="prod-descanso" checked>
-                        <label class="form-check-label" for="prod-descanso">Descontar descansos</label>
-                    </div>
+                    <label title="Si está prendido, el tiempo de los descansos fichados que caen en medio de un trabajo no cuenta como tiempo de trabajo.">Descansos
+                        <span class="form-check form-switch prod-interruptor">
+                            <input class="form-check-input" type="checkbox" role="switch" id="prod-descanso" checked>
+                            <span>Descontar</span>
+                        </span>
+                    </label>
                 </div>
             </div>
         </div>
@@ -1117,24 +1131,20 @@
 
         <div class="alert alert-warning py-2" id="prod-aviso-config" hidden></div>
 
-        <ul class="nav nav-pills prod-vistas" id="prod-vistas">
-            <li class="nav-item"><button type="button" class="nav-link active" data-vista="general"><i class="bi bi-speedometer2 me-1"></i>General</button></li>
-            <li class="nav-item"><button type="button" class="nav-link" data-vista="productos"><i class="bi bi-box-seam me-1"></i>Productos</button></li>
-            <li class="nav-item"><button type="button" class="nav-link" data-vista="trabajos"><i class="bi bi-list-check me-1"></i>Trabajos y rendimiento</button></li>
-        </ul>
-
         <!-- ===== Vista Productos: cada código con sus estadísticas y su objetivo ===== -->
         <div id="prod-vista-productos" hidden>
             <!-- Ficha del producto: se elige con la lupa de arriba, con las flechas o tocando uno de la lista -->
             <div id="prod-perfil"></div>
             <div id="prod-productos-lista">
-                <div class="card prod-card-grupos">
-                    <div class="card-header prod-grupos-cabecera">
-                        <b>Todos los productos</b>
-                        <small class="text-muted">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
+                <div class="card prod-card-grupos prod-plegable" id="prod-productos-card">
+                    <!-- Plegada por defecto: se despliega tocando el encabezado -->
+                    <div class="card-header prod-grupos-cabecera prod-plegable-cabecera" id="prod-productos-desplegar" role="button" tabindex="0" aria-expanded="false" aria-controls="prod-productos-cuerpo">
+                        <i class="bi bi-chevron-right prod-plegable-flecha"></i>
+                        <b>Todos los productos</b> <span class="badge text-bg-secondary" id="prod-productos-cuenta"></span>
+                        <small class="text-muted prod-plegable-ayuda">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
                         <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
                     </div>
-                    <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
+                    <div class="table-responsive prod-grupos-scroll" id="prod-productos-cuerpo" hidden><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
                 </div>
             </div>
         </div>

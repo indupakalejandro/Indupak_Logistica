@@ -1118,6 +1118,60 @@
 
         <div class="alert alert-warning py-2" id="prod-aviso-config" hidden></div>
 
+        <ul class="nav nav-pills prod-vistas" id="prod-vistas">
+            <li class="nav-item"><button type="button" class="nav-link active" data-vista="general"><i class="bi bi-speedometer2 me-1"></i>General</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-vista="productos"><i class="bi bi-box-seam me-1"></i>Productos</button></li>
+            <li class="nav-item"><button type="button" class="nav-link" data-vista="trabajos"><i class="bi bi-list-check me-1"></i>Trabajos y rendimiento</button></li>
+        </ul>
+
+        <!-- ===== Vista Productos: cada código con sus estadísticas y su objetivo ===== -->
+        <div id="prod-vista-productos" hidden>
+            <div id="prod-productos-lista">
+                <div class="card prod-card-grupos">
+                    <div class="card-header prod-grupos-cabecera">
+                        <b>Productos</b>
+                        <label class="form-check form-check-inline mb-0">
+                            <input type="checkbox" class="form-check-input" id="prod-productos-todos"> Incluir los que no se cortaron en el período
+                        </label>
+                        <small class="text-muted">Tocá un encabezado para ordenar y un producto para ver su perfil. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
+                        <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
+                    </div>
+                    <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
+                </div>
+            </div>
+            <div id="prod-perfil" hidden></div>
+        </div>
+
+        <!-- ===== Vista Trabajos: cada trabajo contra el objetivo de su producto ===== -->
+        <div id="prod-vista-trabajos" hidden>
+            <div class="prod-rend-resumen" id="prod-rend-resumen"></div>
+            <div class="card prod-card-grupos">
+                <div class="card-header prod-grupos-cabecera">
+                    <label class="mb-0">Rendimiento
+                        <select id="prod-rend-filtro" class="form-select form-select-sm d-inline-block w-auto ms-1">
+                            <option value="">Todos</option>
+                            <option value="record">🏆 Récord (dorado)</option>
+                            <option value="verde">Verde</option>
+                            <option value="amarillo">Amarillo</option>
+                            <option value="rojo">Rojo</option>
+                            <option value="amarillo-rojo">Amarillo y rojo</option>
+                            <option value="primero">Primer corte del producto</option>
+                            <option value="sinTiempo">Sin tiempo medido</option>
+                            <option value="abierto">Abiertos ahora</option>
+                        </select>
+                    </label>
+                    <label class="form-check form-check-inline mb-0">
+                        <input type="checkbox" class="form-check-input" id="prod-rend-sin-justificar"> Solo amarillos y rojos sin justificar
+                    </label>
+                    <small class="text-muted ms-auto" id="prod-rend-nota"></small>
+                </div>
+                <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-trabajos"></table></div>
+            </div>
+        </div>
+
+        <!-- ===== Vista General (la de siempre) ===== -->
+        <div id="prod-vista-general">
+
         <div class="prod-en-curso" id="prod-en-curso" hidden></div>
 
         <div class="prod-kpis" id="prod-kpis"></div>
@@ -1156,7 +1210,36 @@
             </div>
             <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-grupos"></table></div>
         </div>
+        </div><!-- /prod-vista-general -->
     </main>
+
+    <!-- Modal: nuevo producto / editar producto (solo administrador) -->
+    <div class="modal fade" id="modalProducto" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="prod-producto-titulo">Nuevo producto</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-2">
+                        <div class="col-4"><label class="form-label small mb-1">Código</label><input id="prod-producto-codigo" class="form-control" inputmode="numeric" maxlength="4" placeholder="0000"></div>
+                        <div class="col-8"><label class="form-label small mb-1">Nombre <small class="text-muted">(opcional)</small></label><input id="prod-producto-nombre" class="form-control" maxlength="60" placeholder="Ej: Bolsa fondo 40x50"></div>
+                        <div class="col-4"><label class="form-label small mb-1">Ancho (cm)</label><input id="prod-producto-ancho" class="form-control" inputmode="decimal"></div>
+                        <div class="col-4"><label class="form-label small mb-1">Largo (cm)</label><input id="prod-producto-largo" class="form-control" inputmode="decimal"></div>
+                        <div class="col-4"><label class="form-label small mb-1">Espesor (mic)</label><input id="prod-producto-espesor" class="form-control" inputmode="decimal"></div>
+                        <div class="col-12"><label class="form-label small mb-1">Objetivo por hora <small class="text-muted">(vacío = automático: el máximo que se cortó)</small></label>
+                            <input id="prod-producto-objetivo" class="form-control" inputmode="numeric" placeholder="Automático"></div>
+                    </div>
+                    <p class="small text-muted mt-2 mb-0">La web de carga completa sola la medida cuando el operario escribe este código.</p>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="prod-producto-guardar">Guardar</button>
+                </div>
+            </div>
+        </div>
+    </div>
 
     <!-- Modal: operarios y máquinas de la web de carga -->
     <div class="modal fade" id="modalProduccionConfig" tabindex="-1" aria-hidden="true">
@@ -1174,6 +1257,12 @@
                     <h6>Operarios <small class="text-muted">(de Personal; así cada trabajo queda unido a su fichada)</small></h6>
                     <input type="search" id="prod-config-buscar" class="form-control form-control-sm mb-2" placeholder="Buscar por nombre o puesto">
                     <div id="prod-config-operarios" class="prod-config-operarios"></div>
+                    <h6 class="mt-3">Rendimiento contra el objetivo</h6>
+                    <div class="d-flex gap-3 flex-wrap align-items-end">
+                        <label class="small">Verde desde<div class="input-group input-group-sm"><input id="prod-config-verde" class="form-control" inputmode="numeric" style="width:70px"><span class="input-group-text">%</span></div></label>
+                        <label class="small">Amarillo desde<div class="input-group input-group-sm"><input id="prod-config-amarillo" class="form-control" inputmode="numeric" style="width:70px"><span class="input-group-text">%</span></div></label>
+                    </div>
+                    <small class="text-muted">Debajo del amarillo es rojo. Más del 100 % es récord (dorado) y pasa a ser el objetivo.</small>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
@@ -1646,7 +1735,18 @@
                         <button class="btn btn-sm btn-outline-warning" onclick="controlAgregarItemRegistro()">
                             <i class="bi bi-speedometer2"></i> Agregar Registro / Métrica
                         </button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="controlAgregarItemMaquina()" title="Compara lo cortado con el objetivo del trabajo abierto en esa máquina">
+                            <i class="bi bi-scissors"></i> Agregar Confeccionadora
+                        </button>
+                        <button class="btn btn-sm btn-outline-primary" onclick="controlAgregarItemExtrusora()" title="Compara los kg/h con un valor fijo">
+                            <i class="bi bi-fan"></i> Agregar Extrusora
+                        </button>
                         <small class="text-muted ms-auto mt-2">💡 Arrastrá los ítems para reordenarlos</small>
+                    </div>
+                    <!-- Frecuencia: en qué momentos de qué turnos hay que hacerlo -->
+                    <div class="control-frecuencia mb-3">
+                        <div class="small fw-bold mb-1"><i class="bi bi-alarm me-1"></i>Frecuencia <span class="text-muted fw-normal">(opcional: en la lista se ve si está hecho, pendiente o atrasado)</span></div>
+                        <div id="control-editor-frecuencia" class="d-flex gap-2 flex-wrap"></div>
                     </div>
                     <!-- Lista de ítems del formulario -->
                     <div id="control-editor-items" class="d-flex flex-column gap-2"></div>

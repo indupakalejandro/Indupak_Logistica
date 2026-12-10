@@ -45,6 +45,121 @@ function controlLimpiarLocal() {
     localStorage.removeItem('controlEjecucionActual');
 }
 
+// ---- Rendimiento de producción en los controles ----
+// Confeccionadora: lo cortado contra lo que debería llevar el trabajo abierto en esa máquina
+// (objetivo por hora del producto × horas desde que arrancó). Extrusora: kg/h contra un valor fijo.
+// Colores: los mismos del panel Producción (Operarios y máquinas → Rendimiento).
+const prod = {
+    enCurso: [], objetivos: {}, maquinas: [], umbrales: { verde: 95, amarillo: 85 },
+    turnos: [{ nombre: 'Mañana', entrada: '06:00' }, { nombre: 'Tarde', entrada: '14:00' }, { nombre: 'Noche', entrada: '22:00' }],
+};
+const MOMENTOS = { inicio: { texto: 'al inicio', horas: 0 }, mitad: { texto: 'a mitad', horas: 4 } };
+const escC = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const numC = (n, dec = 0) => Number.isFinite(n) ? n.toLocaleString('es-AR', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : '—';
+const msC = v => v && typeof v.toMillis === 'function' ? v.toMillis() : (Number.isFinite(v?.seconds) ? v.seconds * 1000 : null);
+const horaC = ms => new Date(ms).toTimeString().slice(0, 5);
+const fechaDe = f => f?.toDate?.() || new Date(f);
+function nivelRend(pct, conRecord = true) {
+    if (!Number.isFinite(pct)) return '';
+    if (conRecord && pct > 100) return 'record';
+    if (pct >= prod.umbrales.verde) return 'verde';
+    if (pct >= prod.umbrales.amarillo) return 'amarillo';
+    return 'rojo';
+}
+const NOMBRE_NIVEL = { record: '🏆 Récord', verde: 'Verde', amarillo: 'Amarillo', rojo: 'Rojo' };
+const chipRend = (nivel, pct) => nivel ? `<span class="prod-nivel prod-nivel-${nivel}">${nivel === 'record' ? '🏆 ' : ''}${numC(pct)} %</span>` : '<span class="text-muted">—</span>';
+function refrescarControlProduccion() {
+    if (state.currentActivePanel !== 'control') return;
+    if (state.controlEjecucionActual) state.controlEjecucionActual.items.forEach((it, idx) => { if (it.tipo === 'maquina' || it.tipo === 'extrusora') controlPintarRend(idx); });
+    else if (document.getElementById('control-vista-lista')?.style.display !== 'none') controlRenderizarTablaFormularios();
+}
+setInterval(refrescarControlProduccion, 30000);
+
+// Trabajo abierto (en marcha) en una máquina y cuánto debería llevar cortado ahora.
+function trabajoDeMaquina(maquina) {
+    const abiertos = prod.enCurso.filter(t => t.maquina === maquina && t.estado === 'abierto').sort((a, b) => b.inicioMs - a.inicioMs);
+    const t = abiertos[0];
+    if (!t) return null;
+    const horas = Math.max(0, Date.now() - t.inicioMs) / 3600000;
+    const objetivo = prod.objetivos[t.codigo] || null;
+    return { t, horas, objetivo, esperado: objetivo ? objetivo * horas : null };
+}
+function calcularRend(it) {
+    const valor = it.valorIngresado === '' || it.valorIngresado === null || it.valorIngresado === undefined ? null : Number(String(it.valorIngresado).replace(',', '.'));
+    if (it.tipo === 'extrusora') {
+        const objetivo = Number(it.objetivo) || null;
+        const pct = Number.isFinite(valor) && objetivo ? valor / objetivo * 100 : null;
+        return { valor, objetivo, pct, nivel: nivelRend(pct, false) };
+    }
+    const tr = trabajoDeMaquina(it.maquina);
+    const pct = Number.isFinite(valor) && tr?.esperado ? valor / tr.esperado * 100 : null;
+    return { valor, tr, pct, nivel: nivelRend(pct) };
+}
+function controlPintarRend(idx) {
+    const it = state.controlEjecucionActual?.items[idx];
+    const card = document.getElementById('control-rend-' + idx);
+    if (!it || !card) return;
+    const r = calcularRend(it);
+    card.className = `card p-3 control-rend ${r.nivel}`;
+    card.querySelector('.control-rend-pct').innerHTML = r.pct !== null ? `${r.nivel === 'record' ? '🏆 ' : ''}${numC(r.pct)} %` : '';
+    const datos = card.querySelector('.control-rend-datos');
+    if (it.tipo === 'extrusora') {
+        datos.innerHTML = `Debe estar en <b>${numC(r.objetivo, 1)} kg/h</b>${r.pct !== null ? ` · ${NOMBRE_NIVEL[r.nivel]}` : ''}`;
+        return;
+    }
+    const input = card.querySelector('input');
+    if (!r.tr) {
+        datos.innerHTML = '<span class="text-warning"><i class="bi bi-pause-circle me-1"></i>No hay un trabajo en marcha en esta máquina ahora.</span>';
+        if (input) input.disabled = true;
+        return;
+    }
+    if (input) input.disabled = false;
+    const { t, horas, objetivo, esperado } = r.tr;
+    datos.innerHTML = `Cód <b>${escC(t.codigo)}</b> · ${escC(t.operario)} · desde las ${horaC(t.inicioMs)} (${Math.floor(horas)} h ${String(Math.floor(horas * 60) % 60).padStart(2, '0')} min)<br>`
+        + (objetivo ? `Objetivo <b>${numC(objetivo)} u/h</b> → a esta hora debería llevar <b>≈ ${numC(esperado)} u</b>${r.pct !== null ? ` · ${NOMBRE_NIVEL[r.nivel]}` : ''}`
+            : '<span class="text-warning">Este producto todavía no tiene objetivo: se guarda el dato sin rendimiento.</span>');
+}
+window.controlActualizarRend = function (idx, valor) {
+    const it = state.controlEjecucionActual?.items[idx];
+    if (!it) return;
+    it.valorIngresado = valor;
+    controlGuardarEnLocal();
+    controlPintarRend(idx);
+};
+
+// Momentos del día en que toca hacer el formulario y si ya se hizo.
+function estadoFrecuencia(f) {
+    const ahora = Date.now();
+    return (f.frecuencia || []).map(fr => {
+        const turno = prod.turnos.find(t => t.nombre === fr.turno);
+        const momento = MOMENTOS[fr.momento];
+        if (!turno || !momento) return null;
+        const [h, m] = String(turno.entrada).split(':').map(Number);
+        const base = new Date(); base.setHours(h || 0, m || 0, 0, 0);
+        // Turno noche: pasada la medianoche, el turno es el que empezó ayer.
+        if ((h || 0) >= 18 && new Date().getHours() < 12) base.setDate(base.getDate() - 1);
+        const ms = base.getTime() + momento.horas * 3600000;
+        const desde = ms - 60 * 60000, hasta = ms + 2 * 3600000;
+        const hecho = state.controlHistorialData.some(e => e.formularioId === f.id && fechaDe(e.fecha).getTime() >= desde && fechaDe(e.fecha).getTime() <= ms + 3 * 3600000);
+        const estado = hecho ? 'hecho' : ahora < desde ? 'futuro' : ahora <= hasta ? 'pendiente' : 'atrasado';
+        return { texto: `${fr.turno} ${momento.texto} ${horaC(ms)}`, estado };
+    }).filter(Boolean);
+}
+
+function pintarFrecuenciaEditor() {
+    const cont = document.getElementById('control-editor-frecuencia');
+    if (!cont) return;
+    const elegidos = state.controlEditorFrecuencia || [];
+    cont.innerHTML = prod.turnos.flatMap(t => Object.entries(MOMENTOS).map(([clave, mo]) => {
+        const id = `frec-${t.nombre}-${clave}`.replace(/\W/g, '_');
+        const marcado = elegidos.some(f => f.turno === t.nombre && f.momento === clave);
+        return `<label class="form-check" for="${id}"><input class="form-check-input" type="checkbox" id="${id}" data-frec-turno="${escC(t.nombre)}" data-frec-momento="${clave}" ${marcado ? 'checked' : ''}>
+            ${escC(t.nombre)} ${mo.texto} <small class="text-muted">(${horaC(new Date(`2000-01-01T${t.entrada}:00`).getTime() + mo.horas * 3600000)})</small></label>`;
+    })).join('');
+}
+const leerFrecuenciaEditor = () => [...document.querySelectorAll('#control-editor-frecuencia input:checked')]
+    .map(i => ({ turno: i.dataset.frecTurno, momento: i.dataset.frecMomento }));
+
 // ---- Firestore listeners ----
 export function setupControlListeners() {
     onSnapshot(getUserCollection('controlFormularios'), snap => {
@@ -52,6 +167,25 @@ export function setupControlListeners() {
         if (state.currentActivePanel === 'control' && !state.controlEjecucionActual) controlMostrarLista();
     });
     // controlHistorial listener moved to app.js so it can trigger dashboard re-render
+    // Datos de producción para los ítems de confeccionadoras.
+    onSnapshot(getUserCollection('produccionEnCurso'), snap => {
+        prod.enCurso = snap.docs.map(d => { const t = d.data({ serverTimestamps: 'estimate' }); return { ...t, id: d.id, inicioMs: msC(t.inicio) ?? Date.now() }; });
+        refrescarControlProduccion();
+    }, e => console.error('Control: no se pudieron leer los trabajos abiertos:', e));
+    onSnapshot(getUserCollection('produccionMedidas'), snap => {
+        prod.objetivos = {};
+        snap.forEach(d => { const uh = Number(d.data().objetivo?.uh); if (uh > 0) prod.objetivos[d.id] = uh; });
+        refrescarControlProduccion();
+    }, e => console.error('Control: no se pudieron leer los objetivos:', e));
+    onSnapshot(getUserCollection('configuracion'), snap => {
+        const carga = snap.docs.find(d => d.id === 'produccion')?.data() || {};
+        prod.maquinas = Array.isArray(carga.maquinas) ? carga.maquinas : [];
+        const u = carga.umbrales;
+        if (Number.isFinite(u?.verde) && Number.isFinite(u?.amarillo)) prod.umbrales = { verde: u.verde, amarillo: u.amarillo };
+        const horario = snap.docs.find(d => d.id === 'controlHorario')?.data();
+        if (Array.isArray(horario?.turnos) && horario.turnos.length) prod.turnos = horario.turnos;
+        refrescarControlProduccion();
+    }, e => console.error('Control: no se pudo leer la configuración:', e));
 }
 
 // ---- Navegación entre vistas ----
@@ -104,9 +238,11 @@ function controlRenderizarTablaFormularios() {
         const ejecuciones = state.controlHistorialData.filter(h => h.formularioId === f.id);
         const ultima = ejecuciones.sort((a, b) => (b.fecha?.toDate?.() || 0) - (a.fecha?.toDate?.() || 0))[0];
         const fechaUltima = ultima ? (ultima.fecha?.toDate?.() || new Date(ultima.fecha)).toLocaleDateString('es-AR') : '—';
+        const momentos = estadoFrecuencia(f);
+        const chips = momentos.length ? `<div class="control-turnos-hoy">${momentos.map(m => `<span class="control-turno-chip ${m.estado}">${escC(m.texto)}${m.estado === 'hecho' ? ' ✓' : m.estado === 'pendiente' ? ' · pendiente' : m.estado === 'atrasado' ? ' · atrasado' : ''}</span>`).join('')}</div>` : '';
         tbody.innerHTML += `
             <tr>
-                <td><strong>${f.nombre}</strong></td>
+                <td><strong>${f.nombre}</strong>${chips}</td>
                 <td class="text-center">${(f.items || []).length}</td>
                 <td class="text-center">${fechaUltima}</td>
                 <td class="text-center">${ejecuciones.length}</td>
@@ -124,6 +260,8 @@ function controlRenderizarTablaFormularios() {
 window.controlNuevoFormulario = function() {
     state.controlEditorId = null;
     state.controlEditorItems = [];
+    state.controlEditorFrecuencia = [];
+    pintarFrecuenciaEditor();
     document.getElementById('control-editor-nombre').value = '';
     document.getElementById('control-editor-badge').textContent = 'Nuevo';
     controlOcultarVistas();
@@ -138,6 +276,8 @@ window.controlEditarFormulario = function(id) {
     if (!f) return;
     state.controlEditorId = id;
     state.controlEditorItems = JSON.parse(JSON.stringify(f.items || []));
+    state.controlEditorFrecuencia = JSON.parse(JSON.stringify(f.frecuencia || []));
+    pintarFrecuenciaEditor();
     document.getElementById('control-editor-nombre').value = f.nombre;
     document.getElementById('control-editor-badge').textContent = 'Editando';
     controlOcultarVistas();
@@ -167,9 +307,29 @@ function controlSincronizarDesdeDOM() {
             if (inputUnidad) item.unidad = inputUnidad.value;
             if (selectTipoDato) item.tipoDato = selectTipoDato.value;
             if (selectTipoGrafico) item.tipoGrafico = selectTipoGrafico.value;
+        } else if (item.tipo === 'maquina') {
+            const select = container.querySelector(`[data-item-maquina="${idx}"]`);
+            if (select) item.maquina = select.value;
+        } else if (item.tipo === 'extrusora') {
+            const nombre = container.querySelector(`[data-item-etiqueta="${idx}"]`);
+            const objetivo = container.querySelector(`[data-item-objetivo="${idx}"]`);
+            if (nombre) item.etiqueta = nombre.value;
+            if (objetivo) item.objetivo = objetivo.value;
         }
     });
 }
+
+window.controlAgregarItemMaquina = function() {
+    controlSincronizarDesdeDOM();
+    const usadas = state.controlEditorItems.filter(i => i.tipo === 'maquina').map(i => i.maquina);
+    state.controlEditorItems.push({ tipo: 'maquina', maquina: prod.maquinas.find(m => !usadas.includes(m)) || '', id: Date.now() + Math.random() });
+    controlRenderizarEditorItems();
+};
+window.controlAgregarItemExtrusora = function() {
+    controlSincronizarDesdeDOM();
+    state.controlEditorItems.push({ tipo: 'extrusora', etiqueta: '', objetivo: '', id: Date.now() + Math.random() });
+    controlRenderizarEditorItems();
+};
 
 window.controlAgregarItemChecklist = function() {
     controlSincronizarDesdeDOM();
@@ -391,6 +551,33 @@ function controlRenderizarEditorItems() {
                         </div>
                     </div>
                 </div>`;
+        } else if (item.tipo === 'maquina') {
+            const maquinas = [...new Set([...prod.maquinas, item.maquina].filter(Boolean))];
+            div.innerHTML = `
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="cursor-grab me-1" style="font-size:0.9rem; opacity:0.5;" title="Arrastrá para reordenar">&#8942;&#8942;</span>
+                    <span class="badge bg-primary flex-shrink-0"><i class="bi bi-scissors"></i> Confeccionadora</span>
+                    <select class="form-select form-select-sm" style="max-width:220px" data-item-maquina="${idx}" onchange="window.state.controlEditorItems[${idx}].maquina = this.value">
+                        <option value="">Elegí la máquina...</option>
+                        ${maquinas.map(m => `<option ${m === item.maquina ? 'selected' : ''}>${escC(m)}</option>`).join('')}
+                    </select>
+                    <small class="text-muted flex-grow-1">Se compara lo cortado con el objetivo del trabajo abierto en esa máquina.</small>
+                    <button class="btn btn-sm btn-outline-danger flex-shrink-0" onclick="controlEliminarItemEditor(${idx})"><i class="bi bi-x"></i></button>
+                </div>`;
+        } else if (item.tipo === 'extrusora') {
+            div.innerHTML = `
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="cursor-grab me-1" style="font-size:0.9rem; opacity:0.5;" title="Arrastrá para reordenar">&#8942;&#8942;</span>
+                    <span class="badge bg-primary flex-shrink-0"><i class="bi bi-fan"></i> Extrusora</span>
+                    <input type="text" class="form-control form-control-sm flex-grow-1" style="max-width:240px" placeholder="Nombre (ej: Extrusora 2)"
+                        value="${escC(item.etiqueta)}" data-item-etiqueta="${idx}" oninput="window.state.controlEditorItems[${idx}].etiqueta = this.value">
+                    <label class="small text-muted mb-0">Debe estar en</label>
+                    <div class="input-group input-group-sm" style="width:140px">
+                        <input type="number" step="any" min="0" class="form-control" placeholder="42" value="${escC(item.objetivo)}" data-item-objetivo="${idx}" oninput="window.state.controlEditorItems[${idx}].objetivo = this.value">
+                        <span class="input-group-text">kg/h</span>
+                    </div>
+                    <button class="btn btn-sm btn-outline-danger flex-shrink-0 ms-auto" onclick="controlEliminarItemEditor(${idx})"><i class="bi bi-x"></i></button>
+                </div>`;
         }
         container.appendChild(div);
     });
@@ -409,8 +596,18 @@ window.controlGuardarFormulario = async function() {
         if (it.tipo === 'registro' && !it.etiqueta?.trim()) {
             window.showAlert(`El registro #${i+1} debe tener un nombre (ej: kg/h de una máquina).`); return;
         }
+        if (it.tipo === 'maquina' && !it.maquina) {
+            window.showAlert(`La confeccionadora #${i+1} no tiene máquina elegida.`); return;
+        }
+        if (it.tipo === 'extrusora' && (!it.etiqueta?.trim() || !(Number(it.objetivo) > 0))) {
+            window.showAlert(`La extrusora #${i+1} necesita un nombre y los kg/h en que debe estar.`); return;
+        }
     }
-    const datos = { nombre, items: state.controlEditorItems.map(it => ({ ...it })) };
+    const datos = {
+        nombre,
+        frecuencia: leerFrecuenciaEditor(),
+        items: state.controlEditorItems.map(it => it.tipo === 'extrusora' ? { ...it, etiqueta: it.etiqueta.trim(), objetivo: Number(it.objetivo) } : { ...it }),
+    };
     try {
         if (state.controlEditorId) {
             await setDoc(doc(getUserCollection('controlFormularios'), state.controlEditorId), datos, { merge: true });
@@ -447,7 +644,7 @@ window.controlIniciarEjecucion = function(id) {
         items: JSON.parse(JSON.stringify(f.items || [])).map(it => {
             if (it.tipo === 'checklist') {
                 return { ...it, completado: false, novedades: [] };
-            } else if (it.tipo === 'registro') {
+            } else if (it.tipo === 'registro' || it.tipo === 'maquina' || it.tipo === 'extrusora') {
                 return {
                     ...it,
                     valorIngresado: '',
@@ -550,6 +747,38 @@ function controlRenderizarEjecucion() {
                         <i class="bi bi-plus-circle"></i> Novedad
                     </button>
                 </div>`;
+        } else if (item.tipo === 'maquina' || item.tipo === 'extrusora') {
+            const esMaquina = item.tipo === 'maquina';
+            card.id = 'control-rend-' + idx;
+            card.innerHTML = `
+                <div class="d-flex align-items-start gap-3 flex-wrap">
+                    <div class="flex-grow-1" style="min-width:240px">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-primary"><i class="bi ${esMaquina ? 'bi-scissors' : 'bi-fan'}"></i> ${esMaquina ? 'Confeccionadora' : 'Extrusora'}</span>
+                            <strong>${escC(esMaquina ? item.maquina : item.etiqueta)}</strong>
+                        </div>
+                        <div class="control-rend-datos"></div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <div class="input-group" style="width:190px">
+                            <input type="number" step="any" min="0" class="form-control" placeholder="${esMaquina ? 'Cortadas ahora' : 'kg/h ahora'}"
+                                value="${escC(item.valorIngresado)}" oninput="controlActualizarRend(${idx}, this.value)">
+                            <span class="input-group-text">${esMaquina ? 'u' : 'kg/h'}</span>
+                        </div>
+                        <div class="control-rend-pct"></div>
+                    </div>
+                </div>
+                <div class="mt-2 d-flex gap-2 align-items-center flex-wrap" id="novedades-list-${idx}">
+                    ${(item.novedades||[]).map((n,ni) => `
+                        <span class="badge bg-warning text-dark d-flex align-items-center gap-1" style="font-size:.8rem;">
+                            <i class="bi bi-exclamation-triangle-fill"></i> ${n}
+                            <button type="button" class="btn-close btn-close-sm ms-1" style="font-size:.6rem;" onclick="controlEliminarNovedad(${idx},${ni})"></button>
+                        </span>`).join('')}
+                </div>
+                <div><button class="btn btn-outline-warning btn-sm mt-2" onclick="controlAgregarNovedad(${idx})"><i class="bi bi-plus-circle"></i> Novedad</button></div>`;
+            container.appendChild(card);
+            controlPintarRend(idx);
+            return;
         } else {
             const cantidad = item.cantidadContada !== '' ? Number(item.cantidadContada) : null;
             const bajoBadge = cantidad !== null && cantidad < item.stockMinimo
@@ -726,6 +955,22 @@ window.controlCompletarEjecucion = async function() {
                 } else {
                     base.valor = it.valorIngresado || '';
                 }
+            } else if (it.tipo === 'maquina' || it.tipo === 'extrusora') {
+                // Se guarda la foto del momento: el trabajo, lo que debía llevar y el rendimiento.
+                const r = calcularRend(it);
+                base.valor = Number.isFinite(r.valor) ? r.valor : null;
+                base.pct = r.pct !== null ? Math.round(r.pct * 10) / 10 : null;
+                base.nivel = r.nivel || null;
+                if (it.tipo === 'extrusora') {
+                    base.etiqueta = it.etiqueta || '';
+                    base.objetivo = Number(it.objetivo) || null;
+                } else {
+                    base.maquina = it.maquina || '';
+                    base.trabajo = r.tr ? {
+                        id: r.tr.t.id, codigo: r.tr.t.codigo, operario: r.tr.t.operario, inicioMs: r.tr.t.inicioMs,
+                        horas: Math.round(r.tr.horas * 100) / 100, objetivoUh: r.tr.objetivo, esperado: r.tr.esperado !== null ? Math.round(r.tr.esperado) : null,
+                    } : null;
+                }
             }
             return base;
         })
@@ -845,10 +1090,27 @@ function controlMostrarResumen(ejecucion) {
         html += '</tbody></table></div>';
     }
 
+    const rendimientos = items.filter(it => it.tipo === 'maquina' || it.tipo === 'extrusora');
+    if (rendimientos.length > 0) {
+        html += `<h6 class="mt-3"><i class="bi bi-speedometer me-2"></i>Rendimiento de máquinas</h6>
+        <div class="table-responsive mb-3"><table class="table table-sm mb-0">
+            <thead><tr><th>Máquina</th><th>Trabajo</th><th class="text-end">Debería</th><th class="text-end">Hay</th><th class="text-end">Rendimiento</th></tr></thead><tbody>`;
+        rendimientos.forEach(it => {
+            const t = it.trabajo;
+            html += it.tipo === 'extrusora'
+                ? `<tr><td><strong>${escC(it.etiqueta)}</strong></td><td class="text-muted">valor fijo</td><td class="text-end">${numC(it.objetivo, 1)} kg/h</td><td class="text-end">${it.valor !== null ? `${numC(it.valor, 1)} kg/h` : '—'}</td><td class="text-end">${chipRend(it.nivel, it.pct)}</td></tr>`
+                : `<tr><td><strong>${escC(it.maquina)}</strong></td>
+                    <td>${t ? `Cód ${escC(t.codigo)} · ${escC(t.operario)} · desde ${horaC(t.inicioMs)}` : '<span class="text-warning">sin trabajo en marcha</span>'}</td>
+                    <td class="text-end">${t?.esperado != null ? `${numC(t.esperado)} u` : '—'}</td><td class="text-end">${it.valor !== null ? `${numC(it.valor)} u` : '—'}</td>
+                    <td class="text-end">${chipRend(it.nivel, it.pct)}</td></tr>`;
+        });
+        html += '</tbody></table></div>';
+    }
+
     if (conNovedades.length > 0) {
         html += `<h6 class="mt-3"><i class="bi bi-exclamation-circle-fill text-warning me-2"></i>Novedades registradas</h6><ul class="list-group mb-3">`;
         conNovedades.forEach(it => {
-            const label = it.tipo === 'checklist' ? it.tarea : (it.tipo === 'registro' ? it.etiqueta : it.articuloNombre);
+            const label = it.tipo === 'checklist' ? it.tarea : (it.tipo === 'registro' || it.tipo === 'extrusora' ? it.etiqueta : it.tipo === 'maquina' ? it.maquina : it.articuloNombre);
             html += `<li class="list-group-item" style="background:var(--card-bg);color:var(--text-color);border-color:var(--input-border)">
                 <strong>${label}</strong>
                 <div class="mt-1">${(it.novedades||[]).map(n=>`<span class="badge bg-warning text-dark me-1"><i class="bi bi-exclamation-triangle-fill"></i> ${n}</span>`).join('')}</div>
@@ -857,7 +1119,7 @@ function controlMostrarResumen(ejecucion) {
         html += '</ul>';
     }
 
-    if (pendientes.length === 0 && bajoStock.length === 0 && conNovedades.length === 0) {
+    if (pendientes.length === 0 && bajoStock.length === 0 && conNovedades.length === 0 && !rendimientos.some(it => ['amarillo', 'rojo'].includes(it.nivel))) {
         html += `<div class="text-center py-4">
             <i class="bi bi-check-circle-fill text-success fs-1"></i>
             <p class="mt-2">¡Todo en orden! El control fue completado sin novedades.</p>
@@ -964,6 +1226,14 @@ function controlRenderizarGraficosHistorial(ejecuciones, formularioActual) {
     ejecucionesAsc.forEach(e => {
         const fecha = e.fecha?.toDate?.() || new Date(e.fecha);
         (e.items || []).forEach(it => {
+            // Rendimiento de máquinas: confeccionadoras en % del objetivo, extrusoras en kg/h.
+            if (it.tipo === 'maquina' || it.tipo === 'extrusora') {
+                const etiqueta = it.tipo === 'maquina' ? `Rendimiento ${it.maquina}` : (it.etiqueta || 'Extrusora');
+                const valor = it.tipo === 'maquina' ? it.pct : it.valor;
+                if (!metricasMap.has(etiqueta)) metricasMap.set(etiqueta, { etiqueta, unidad: it.tipo === 'maquina' ? '%' : 'kg/h', tipoGrafico: 'lineas', tipoDato: 'numero', puntos: [] });
+                if (Number.isFinite(valor)) metricasMap.get(etiqueta).puntos.push({ fecha, valor, formularioNombre: e.formularioNombre || '', novedades: it.novedades || [] });
+                return;
+            }
             if (it.tipo === 'registro') {
                 const etiqueta = (it.etiqueta || '').trim();
                 if (!etiqueta) return;

@@ -231,7 +231,9 @@ function renderDashboardNovedades() {
 
     const rows = [];
     conNovedades.forEach(it => {
-        const label = it.tipo === 'checklist' ? it.tarea : it.articuloNombre;
+        const label = it.tipo === 'checklist' ? it.tarea
+            : it.tipo === 'registro' || it.tipo === 'extrusora' ? it.etiqueta
+            : it.tipo === 'maquina' ? it.maquina : it.articuloNombre;
         (it.novedades || []).forEach(n => {
             const key = `${label}||${n}`;
             rows.push({ label, text: n, key, done: resolved.has(key) });

@@ -3,7 +3,7 @@
 // - Las librerías de Firebase (versión fija): se guardan la primera vez y se usan siempre.
 // Solo actúa sobre produccion.html y lo que ella carga: el resto del sistema no se ve afectado.
 // - Lo de las etiquetas (js/etiquetas-*.js y js/qz-tray.js): siempre la versión nueva; la guardada sin conexión.
-const CACHE = 'indupak-produccion-v3';
+const CACHE = 'indupak-produccion-v4';
 const ETIQUETAS = /\/js\/(etiquetas-[a-z]+|qz-tray)\.js$/;
 const PAGINA = new URL('produccion.html', self.registration.scope.replace(/produccion$/, '')).href;
 

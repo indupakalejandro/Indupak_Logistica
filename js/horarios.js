@@ -647,6 +647,7 @@ export function setupHorariosListeners() {
         asistenciaGuardada = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
         aplicarToleranciaVigente();
         asistenciaCargada = true;
+        state.asistenciaCargada = true;   // el panel Producción espera esto para calcular los objetivos
         procesarMarcasLector();
         programarFaltasAutomaticas();
         refrescarAdjuntosAbiertos();

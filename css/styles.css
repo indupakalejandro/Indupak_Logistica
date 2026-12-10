@@ -2824,6 +2824,50 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .prod-grupos-scroll thead th { position: sticky; top: 0; background: var(--background-end, #160030); z-index: 1; }
 body.light-mode .prod-grupos-scroll thead th { background: #fff; }
 .prod-config-operarios { max-height: 45vh; overflow: auto; }
+/* Control: frecuencia y rendimiento de máquinas */
+.control-frecuencia .form-check { background: var(--input-bg); border: 1px solid var(--input-border); border-radius: 8px; padding: 4px 10px 4px 2.1em; margin: 0; font-size: .85rem; }
+.control-turnos-hoy { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.control-turno-chip { font-size: .72rem; border-radius: 999px; padding: 1px 8px; border: 1px solid var(--input-border); white-space: nowrap; }
+.control-turno-chip.hecho { background: rgba(31,191,117,.2); color: #1fbf75; border-color: transparent; }
+.control-turno-chip.pendiente { background: rgba(255,193,69,.22); color: #e0a516; border-color: transparent; font-weight: 700; }
+.control-turno-chip.atrasado { background: rgba(255,92,92,.2); color: #ff5c5c; border-color: transparent; font-weight: 700; }
+.control-rend { border-left: 5px solid var(--rend-color, var(--input-border)) !important; }
+.control-rend.verde { --rend-color: #1fbf75; } .control-rend.amarillo { --rend-color: #ffc145; } .control-rend.rojo { --rend-color: #ff5c5c; } .control-rend.record { --rend-color: #f5c542; }
+.control-rend-pct { font-size: 1.6rem; font-weight: 800; font-variant-numeric: tabular-nums; min-width: 90px; text-align: right; }
+.control-rend.verde .control-rend-pct { color: #1fbf75; } .control-rend.amarillo .control-rend-pct { color: #e0a516; } .control-rend.rojo .control-rend-pct { color: #ff5c5c; } .control-rend.record .control-rend-pct { color: #f5c542; }
+.control-rend-datos { font-size: .85rem; opacity: .85; }
+/* Vistas: General / Productos / Trabajos */
+.prod-vistas { gap: 6px; margin: 0 0 14px; }
+.prod-vistas .nav-link { color: inherit; border: 1px solid var(--input-border); }
+.prod-vistas .nav-link.active { background: var(--accent-color); border-color: var(--accent-color); color: #111; font-weight: 600; }
+#prod-vista-productos[hidden], #prod-vista-trabajos[hidden], #prod-vista-general[hidden], #prod-perfil[hidden], #prod-productos-lista[hidden] { display: none; }
+.prod-fila-producto { cursor: pointer; }
+/* Rendimiento contra el objetivo */
+.prod-nivel { display: inline-block; min-width: 58px; text-align: center; border-radius: 999px; padding: 1px 8px; font-weight: 700; font-size: .78rem; white-space: nowrap; }
+.prod-nivel-record { background: linear-gradient(135deg, #f7d774, #c99a1e); color: #2a1d00; box-shadow: 0 0 6px rgba(245,197,66,.6); }
+.prod-nivel-verde { background: rgba(31,191,117,.2); color: #1fbf75; }
+.prod-nivel-amarillo { background: rgba(255,193,69,.22); color: #e0a516; }
+.prod-nivel-rojo { background: rgba(255,92,92,.2); color: #ff5c5c; }
+.prod-nivel-primero, .prod-nivel-sinTiempo { background: rgba(128,128,128,.2); }
+.prod-nivel-abierto { background: rgba(77,163,255,.2); color: #4da3ff; }
+.prod-nivel-detenido { background: rgba(255,193,69,.22); color: #e0a516; }
+tr.prod-fila-record > td { background: rgba(245,197,66,.10); }
+.prod-modo { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 5px; font-size: .68rem; font-weight: 800; margin-left: 4px; vertical-align: middle; }
+.prod-modo-A { background: rgba(77,163,255,.22); color: #4da3ff; }
+.prod-modo-M { background: rgba(255,159,67,.25); color: #ff9f43; }
+.prod-rend-resumen { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+.prod-rend-resumen button { border: 1px solid var(--input-border); background: var(--card-bg); color: inherit; border-radius: 12px; padding: 6px 14px; display: flex; align-items: center; gap: 8px; }
+.prod-rend-resumen button b { font-size: 1.15rem; }
+.prod-rend-resumen button.activo { outline: 2px solid var(--accent-color); }
+.prod-just { min-width: 200px; font-size: .8rem; }
+.prod-just-texto { font-size: .8rem; opacity: .85; }
+/* Perfil de producto */
+.prod-perfil-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+.prod-perfil-cab h5 { margin: 0; }
+.prod-kpi.prod-kpi-objetivo { border-color: var(--accent-color); grid-column: span 2; }
+.prod-objetivo-editar .btn-outline-primary { color: var(--accent-color); border-color: var(--accent-color); }
+.prod-objetivo-editar { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.prod-objetivo-editar input { width: 90px; }
 @media (max-width: 600px) {
     .prod-filtros-grilla .prod-buscar { grid-column: span 1; }
     .prod-kpi-valor { font-size: 1.2rem; }

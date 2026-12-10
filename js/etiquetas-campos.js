@@ -4,6 +4,9 @@
 import { esLote } from './etiquetas-motor.js';
 
 const normal = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+// "Mauro Sosa" → "MS" (la primera letra de cada palabra, en mayúscula y sin acentos)
+export const iniciales = nombre => String(nombre || '').trim().split(/\s+/).filter(Boolean)
+    .map(p => p[0].normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()).join('');
 const num = n => (n === undefined || n === null || n === '') ? '' : String(n).replace('.', ',');
 
 export const ORIGENES = {
@@ -13,7 +16,7 @@ export const ORIGENES = {
     ancho:    { corto: 'AUTO', ayuda: 'Se completa solo con el ancho del trabajo.', desde: t => num(t.ancho) },
     largo:    { corto: 'AUTO', ayuda: 'Se completa solo con el largo del trabajo.', desde: t => num(t.largo) },
     espesor:  { corto: 'AUTO', ayuda: 'Se completa solo con el espesor del trabajo.', desde: t => num(t.espesor) },
-    operario: { corto: 'AUTO', ayuda: 'Se completa solo con el operario que abrió el trabajo.', desde: t => t.operario || '' },
+    operario: { corto: 'AUTO', ayuda: 'Se completa solo con las iniciales del operario que abrió el trabajo (Mauro Sosa → MS).', desde: t => iniciales(t.operario) },
     maquina:  { corto: 'AUTO', ayuda: 'Se completa solo con la máquina del trabajo.', desde: t => t.maquina || '' },
     fecha:    { corto: 'AUTO', ayuda: 'Se completa sola con la fecha del día en que se imprime.', desde: () => { const d = new Date(); return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`; } },
 };

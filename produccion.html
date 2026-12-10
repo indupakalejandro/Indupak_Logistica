@@ -649,7 +649,6 @@ function fijarMedidaRecordada(valor) {
 const limpiarMedida = () => partesMedida.forEach(input => { input.value = ''; });
 function alCompletarCodigo() {
     const recordada = medidas[$codigo.value];
-    completarEtiquetaRecordada($codigo.value);
     if (recordada) {
         $ancho.value = aTexto(recordada.ancho);
         $largo.value = aTexto(recordada.largo);
@@ -739,29 +738,18 @@ $('campos-etiqueta').addEventListener('input', e => {
     const input = e.target.closest('input[data-etq]');
     if (input) input.closest('.campo').classList.remove('invalido');
 });
-// En esta PC se recuerda el cliente y los campos de la etiqueta de cada código (y la lista de clientes).
-const MEMORIA_ETQ = 'prodEtiquetaPorCodigo', MEMORIA_CLIENTES = 'prodClientes';
+// En esta PC se recuerda solo la lista de clientes (para sugerirlos al escribir). No se asocian a ningún código:
+// cada trabajo nuevo arranca con el cliente y los campos de la etiqueta vacíos.
+const MEMORIA_CLIENTES = 'prodClientes';
 const leerMemoria = (clave, porDefecto) => { try { return JSON.parse(localStorage.getItem(clave)) ?? porDefecto; } catch { return porDefecto; } };
-function recordarEtiqueta(codigo, cliente, valores) {
-    const memoria = leerMemoria(MEMORIA_ETQ, {});
-    memoria[codigo] = { cliente, valores };
-    const codigos = Object.keys(memoria);
-    if (codigos.length > 400) delete memoria[codigos[0]];
+try { localStorage.removeItem('prodEtiquetaPorCodigo'); } catch { /* nada */ }   // lo que recordaba la versión anterior
+function recordarCliente(cliente) {
+    if (!cliente) return;
     const clientes = leerMemoria(MEMORIA_CLIENTES, []).filter(c => c !== cliente);
     clientes.unshift(cliente);
-    try {
-        localStorage.setItem(MEMORIA_ETQ, JSON.stringify(memoria));
-        localStorage.setItem(MEMORIA_CLIENTES, JSON.stringify(clientes.slice(0, 80)));
-    } catch { /* sin espacio */ }
+    try { localStorage.setItem(MEMORIA_CLIENTES, JSON.stringify(clientes.slice(0, 80))); } catch { /* sin espacio */ }
     pintarListaClientes();
-}
-function completarEtiquetaRecordada(codigo) {
-    const m = leerMemoria(MEMORIA_ETQ, {})[codigo];
-    if (!m) return;
-    if (!$cliente.value && m.cliente) $cliente.value = m.cliente;
-    for (const input of inputsEtiqueta()) if (!input.value && m.valores?.[input.dataset.etq]) input.value = m.valores[input.dataset.etq];
-}
-function pintarListaClientes() {
+}function pintarListaClientes() {
     const nombres = new Set([...leerMemoria(MEMORIA_CLIENTES, []), ...enCurso.map(t => t.cliente).filter(Boolean)]);
     $('dl-clientes').innerHTML = [...nombres].map(n => `<option value="${escapar(n)}">`).join('');
 }
@@ -848,7 +836,7 @@ function abrir(campos, aDetener) {
         enviar(updateDoc(doc(colEnCurso, t.id), { estado: 'detenido', detenidoEn: serverTimestamp(), detenidoPor: campos.operario }), null);
     }
     recordarMedida(campos);
-    recordarEtiqueta(campos.codigo, campos.cliente, campos.etiqueta || {});
+    recordarCliente(campos.cliente);
     limpiarApertura();
     const detenidos = aDetener.length ? ` · se detuvo el de ${[...new Set(aDetener.map(t => t.operario))].join(', ')}` : '';
     mostrarAviso(`▶ Trabajo iniciado: ${campos.operario} · ${campos.maquina} · Cód ${campos.codigo}${detenidos}`);
@@ -1310,10 +1298,7 @@ async function imprimirModal() {
     }
     const copias = leerCopias();
     guardarAjustes(modalEtq.trabajo, modalEtq.valores);
-    if (modalEtq.trabajo?.cliente || modalEtq.valores.cliente) {
-        const t = modalEtq.trabajo;
-        if (t) recordarEtiqueta(t.codigo, t.cliente || modalEtq.valores.cliente, { ...(t.etiqueta || {}), ...soloAMano(tpl, modalEtq.valores) });
-    }
+    recordarCliente(modalEtq.trabajo?.cliente || modalEtq.valores.cliente);
     imprimiendo = true;
     const boton = $('etq-imprimir');
     boton.disabled = true; boton.textContent = 'Imprimiendo…';

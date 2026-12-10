@@ -503,6 +503,7 @@ function render() {
     llenarSelect('prod-turno', nombreTurnos(), 'Todos');
     llenarSelect('prod-operario', [...new Set(registros.map(r => r.operario).filter(Boolean))].sort((a, b) => a.localeCompare(b)), 'Todos');
     $('prod-btn-config').hidden = !esAdmin();
+    $('prod-btn-etiquetas').hidden = !esAdmin();
     sincronizarOperarios();
     pintarAvisoConfig();
     pintarEnCurso();

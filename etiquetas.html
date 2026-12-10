@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Diseño de etiquetas · Indupak</title>
+<style>
+/* Mismo editor que el Proyecto Etiquetas (PE), ahora guardado en el sistema. */
+:root {
+    --bg: #000000; --surface: #0a0a0c; --surface-2: #111114; --surface-3: #18181c; --surface-4: #222226;
+    --border: rgba(255,255,255,0.08); --border-hi: rgba(255,255,255,0.18); --focus: rgba(255,255,255,0.45);
+    --text: #f3f4f6; --text-2: #71717a; --text-3: #3f3f46; --red: #ef4444; --green-light: #22c55e; --amber: #f59e0b;
+    --r-sm: 5px; --r: 8px; --r-lg: 12px;
+    --mono: 'IBM Plex Mono', 'Consolas', 'Courier New', monospace;
+    --sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+*, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { height: 100%; overflow: hidden; }
+body { background: var(--bg); color: var(--text); font-family: var(--sans); -webkit-font-smoothing: antialiased; font-size: 13.5px; line-height: 1.45; user-select: none; }
+input, button, select, textarea { user-select: auto; }
+input[type="text"], input:not([type]) { text-transform: uppercase; }
+.hidden { display: none !important; }
+
+#viewDesign { display: flex; flex-direction: column; height: 100vh; overflow: hidden; background: #000; }
+.design-bar { display: flex; align-items: center; gap: 7px; padding: 7px 12px; background: var(--surface); border-bottom: 1px solid var(--border); flex-shrink: 0; flex-wrap: wrap; }
+.design-badge { padding: 3px 9px; border-radius: 20px; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #fff; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; flex-shrink: 0; }
+.design-bar-title { font-size: 0.82rem; font-weight: 600; color: var(--text); margin-right: 4px; }
+.tpl-select { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); color: #fff; padding: 4px 8px; font-family: inherit; font-size: 0.76rem; font-weight: 600; outline: none; cursor: pointer; }
+.tpl-select:focus { border-color: var(--focus); }
+.tbar-btn { display: inline-flex; align-items: center; gap: 5px; padding: 5px 9px; border-radius: var(--r-sm); border: 1px solid var(--border); background: none; color: var(--text-2); font-family: inherit; font-size: 0.72rem; font-weight: 600; cursor: pointer; transition: all 0.15s ease-out; white-space: nowrap; text-decoration: none; }
+.tbar-btn:hover { border-color: var(--border-hi); color: #fff; background: rgba(255,255,255,0.04); }
+.tbar-btn:active { transform: scale(0.96); }
+.tbar-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.tbar-btn.save { background: #27272a; border-color: rgba(255,255,255,0.3); color: #fff; }
+.tbar-btn.save.sucio { border-color: var(--amber); color: var(--amber); }
+.tbar-btn.save:hover { background: #3f3f46; color: #fff; }
+.tbar-btn.reset { color: var(--red); border-color: rgba(239,68,68,0.25); }
+.tbar-btn.reset:hover { background: rgba(239,68,68,0.07); border-color: rgba(239,68,68,0.4); }
+.tbar-btn.active { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.35); color: #fff; }
+.tbar-btn.planta.on { color: var(--green-light); border-color: rgba(34,197,94,0.45); background: rgba(34,197,94,0.08); }
+.tbar-btn.icon-only { padding: 5px 7px; }
+.tbar-sep { width: 1px; background: var(--border); height: 16px; flex-shrink: 0; margin: 0 2px; }
+.estado-guardado { font-size: 0.7rem; color: var(--text-2); margin-left: auto; }
+
+.design-body { display: grid; grid-template-columns: 310px 1fr; flex: 1; overflow: hidden; min-height: 0; }
+.d-sidebar { background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; overflow-y: auto; }
+.d-section { padding: 10px 12px; border-bottom: 1px solid var(--border); }
+.d-section-title { font-size: 0.64rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.12em; color: var(--text-2); margin-bottom: 7px; display: flex; align-items: center; justify-content: space-between; }
+.add-tools-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-bottom: 10px; }
+.btn-add-tool { padding: 5px 7px; font-size: 0.66rem; font-weight: 700; color: #fff; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); cursor: pointer; display: flex; align-items: center; gap: 5px; transition: all 0.12s; }
+.btn-add-tool:hover { background: var(--surface-3); border-color: var(--border-hi); }
+.btn-add-tool:active { transform: scale(0.96); }
+.el-list { display: flex; flex-direction: column; gap: 3px; }
+.el-btn { display: flex; align-items: center; gap: 8px; padding: 6px 8px; background: none; border: 1px solid transparent; border-radius: var(--r-sm); color: var(--text); font-family: inherit; font-size: 0.76rem; font-weight: 600; cursor: pointer; text-align: left; transition: background 0.12s, border-color 0.12s; }
+.el-btn:hover { background: var(--surface-2); }
+.el-btn.sel { background: var(--surface-3); border-color: var(--border-hi); }
+.el-color-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.el-origen { margin-left: auto; font-size: 0.6rem; color: var(--text-2); font-weight: 700; letter-spacing: .05em; }
+.d-section.props-section { flex: 1; }
+.props-hint { font-size: 0.76rem; color: var(--text-2); line-height: 1.6; text-align: center; padding: 12px 0; }
+.prop-row { margin-bottom: 8px; }
+.prop-label { font-size: 0.62rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-2); margin-bottom: 3px; }
+.prop-nota { font-size: 0.68rem; color: var(--text-2); line-height: 1.4; margin-top: 3px; }
+.prop-input { width: 100%; padding: 6px 8px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); color: #fff; font-family: var(--mono); font-size: 0.80rem; font-weight: 700; outline: none; transition: all 0.15s ease-out; -webkit-appearance: none; min-height: 32px; font-feature-settings: "tnum"; }
+.prop-input:focus { border-color: var(--focus); }
+.prop-stepper { display: flex; align-items: stretch; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); overflow: hidden; height: 32px; }
+.prop-stepper-btn { width: 30px; background: none; border: none; color: #fff; font-size: 1rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: background 0.1s; }
+.prop-stepper-btn:hover { background: rgba(255,255,255,0.05); }
+.prop-stepper-sep { width: 1px; background: var(--border); }
+.prop-stepper-val { flex: 1; background: none; border: none; color: #fff; font-family: var(--mono); font-size: 0.80rem; font-weight: 700; text-align: center; outline: none; padding: 0; -moz-appearance: textfield; appearance: textfield; min-width: 0; }
+.prop-stepper-val::-webkit-outer-spin-button, .prop-stepper-val::-webkit-inner-spin-button { -webkit-appearance: none; appearance: none; }
+.xy-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.prop-toggles { display: flex; gap: 4px; flex-wrap: wrap; }
+.prop-toggle { flex: 1; min-width: 0; padding: 4px 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text-2); font-family: inherit; font-size: 0.66rem; font-weight: 600; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 3px; white-space: nowrap; transition: all 0.15s ease-out; min-height: 26px; }
+.prop-toggle:hover { border-color: var(--border-hi); color: #fff; }
+.prop-toggle.on { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.35); color: #fff; }
+.prop-toggle.on-warn { background: rgba(239,68,68,0.08); border-color: rgba(239,68,68,0.28); color: #f87171; }
+.color-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
+.color-btn { padding: 4px; border-radius: var(--r-sm); border: 2px solid transparent; font-family: inherit; font-size: 0.66rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 4px; min-height: 26px; transition: all 0.15s ease-out; }
+.color-btn.sel { border-color: #fff; }
+.align-grid-h, .align-grid-v { display: grid; gap: 3px; grid-template-columns: repeat(3, 1fr); }
+.align-btn { padding: 4px 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); color: var(--text-2); cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 3px; font-family: inherit; font-size: 0.66rem; font-weight: 600; transition: all 0.15s ease-out; min-height: 26px; }
+.align-btn:hover { background: var(--surface-3); border-color: var(--border-hi); color: #fff; }
+.align-btn:active { transform: scale(0.92); }
+.align-btn:disabled { opacity: 0.25; cursor: default; pointer-events: none; }
+.align-row-label { font-size: 0.58rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; color: var(--text-3); margin-bottom: 2px; margin-top: 5px; }
+.align-to-list { display: flex; flex-direction: column; gap: 3px; }
+.align-to-row { display: flex; align-items: center; gap: 5px; padding: 2px 0; }
+.align-to-label { flex: 1; font-size: 0.68rem; font-weight: 600; color: var(--text-2); display: flex; align-items: center; gap: 5px; min-width: 0; overflow: hidden; white-space: nowrap; }
+.align-to-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.align-xy-btn { padding: 2px 6px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 3px; color: var(--text-2); font-family: var(--mono); font-size: 0.60rem; font-weight: 700; cursor: pointer; }
+.align-xy-btn:hover { background: var(--surface-3); color: #fff; }
+.d-main { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 16px; gap: 10px; overflow: auto; background: #000; position: relative; }
+.editor-wrap { position: relative; width: 100%; max-width: 620px; aspect-ratio: 2 / 1; border-radius: 6px; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,0.1), 0 4px 40px rgba(0,0,0,0.95); }
+.editor-wrap canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.editor-overlay { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+#smartGuidesOverlay { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.smart-guide-x, .smart-guide-y { position: absolute; pointer-events: none; z-index: 10; }
+.smart-guide-x { top: 0; bottom: 0; width: 1px; border-left: 1px dashed rgba(255,255,255,0.7); box-shadow: 0 0 4px rgba(255,255,255,0.4); }
+.smart-guide-y { left: 0; right: 0; height: 1px; border-top: 1px dashed rgba(255,255,255,0.7); box-shadow: 0 0 4px rgba(255,255,255,0.4); }
+.d-handle { position: absolute; transform: translate(-50%, -50%); cursor: grab; touch-action: none; user-select: none; pointer-events: all; display: flex; align-items: center; gap: 5px; padding: 3px 6px 3px 5px; border-radius: 4px; border: 1.5px solid var(--hc, #fff); background: rgba(0,0,0,0.95); font-size: 0.64rem; font-weight: 700; color: var(--hc, #fff); white-space: nowrap; transition: box-shadow 0.1s; }
+.d-handle:active { cursor: grabbing; }
+.d-handle.sel { box-shadow: 0 0 0 2px var(--hc, #fff); }
+.d-handle-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--hc, #fff); flex-shrink: 0; }
+.editor-hint { font-size: 0.66rem; color: var(--text-2); opacity: 0.6; text-align: center; }
+.editor-wrap.grid-on::after { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,0.15) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.15) 1px, transparent 1px); background-size: 3.125% 6.25%; }
+.modal-btn { padding: 8px; border-radius: var(--r-sm); border: 1px solid var(--border); font-family: inherit; font-size: 0.80rem; font-weight: 700; cursor: pointer; background: none; color: var(--text-2); }
+.modal-btn.danger { color: var(--red); border-color: rgba(239,68,68,0.3); }
+.modal-btn.danger:hover { background: rgba(239,68,68,0.08); }
+/* Datos de ejemplo para ver la etiqueta */
+.muestra { width: 100%; max-width: 620px; display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; }
+.muestra label { display: grid; gap: 2px; font-size: 0.6rem; font-weight: 700; letter-spacing: .1em; color: var(--text-2); text-transform: uppercase; }
+.muestra-titulo { width: 100%; max-width: 620px; font-size: 0.64rem; font-weight: 700; letter-spacing: .12em; color: var(--text-2); text-transform: uppercase; }
+.toast { position: fixed; top: 18px; right: 18px; z-index: 50; background: var(--surface-3); border: 1px solid var(--border-hi); border-radius: var(--r); padding: 10px 14px; font-size: 0.8rem; font-weight: 600; max-width: 360px; opacity: 0; transform: translateY(-6px); transition: all .2s; pointer-events: none; }
+.toast.show { opacity: 1; transform: none; }
+.toast.err { border-color: rgba(239,68,68,.5); color: #fca5a5; }
+.cargando { position: fixed; inset: 0; background: #000; display: grid; place-items: center; z-index: 100; color: var(--text-2); font-size: 15px; text-align: center; padding: 20px; line-height: 1.6; }
+.cargando a { color: #fff; }
+.cargando[hidden] { display: none; }
+@media (max-width: 900px) {
+    .design-body { grid-template-columns: 1fr; }
+    .d-sidebar { border-right: none; border-bottom: 1px solid var(--border); max-height: 45vh; }
+    #viewDesign { height: auto; overflow: visible; }
+    html, body { overflow: auto; }
+}
+</style>
+</head>
+<body>
+<input type="file" id="backupFileInput" accept=".json" style="display:none">
+
+<div id="viewDesign">
+    <div class="design-bar">
+        <span class="design-badge">Etiquetas</span>
+        <span class="design-bar-title">Editor</span>
+        <select class="tpl-select" id="designTplSelect" style="max-width:190px" title="Plantilla"></select>
+        <button class="tbar-btn icon-only" data-accion="nuevoPerfil" type="button" title="Nueva plantilla">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="tbar-btn icon-only" data-accion="duplicarPerfil" type="button" title="Duplicar plantilla actual">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        <button class="tbar-btn icon-only" data-accion="renombrarPerfil" type="button" title="Renombrar esta plantilla">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+        </button>
+        <button class="tbar-btn icon-only reset" data-accion="eliminarPerfil" type="button" title="Eliminar esta plantilla">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+        <button class="tbar-btn planta" id="btnPlanta" data-accion="usarEnPlanta" type="button" title="La plantilla que aparece primero en la web de carga">★ Usar en planta</button>
+
+        <div class="tbar-sep"></div>
+        <button class="tbar-btn icon-only" id="btnUndo" data-accion="undo" type="button" title="Deshacer (Ctrl+Z)" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M3 13a9 9 0 1 0 2.2-5.5"/></svg>
+        </button>
+        <button class="tbar-btn icon-only" id="btnRedo" data-accion="redo" type="button" title="Rehacer (Ctrl+Y)" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 7v6h-6"/><path d="M21 13a9 9 0 1 1-2.2-5.5"/></svg>
+        </button>
+
+        <div class="tbar-sep"></div>
+        <button class="tbar-btn" id="btnGrid" data-accion="toggleGrid" type="button" title="Cuadrícula">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/><line x1="9" y1="3" x2="9" y2="21"/><line x1="15" y1="3" x2="15" y2="21"/></svg>
+            Grid
+        </button>
+        <button class="tbar-btn active" id="btnSnap" data-accion="toggleSnap" type="button" title="Snap y Guías Magnéticas">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="2.5"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/></svg>
+            Guías
+        </button>
+
+        <div class="tbar-sep"></div>
+        <button class="tbar-btn" data-accion="exportarBackup" type="button" title="Descargar copia de seguridad en JSON">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Backup JSON
+        </button>
+        <button class="tbar-btn" data-accion="importarBackup" type="button" title="Cargar copia de seguridad JSON (también la del programa de etiquetas anterior)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            Restaurar
+        </button>
+
+        <div class="tbar-sep"></div>
+        <button class="tbar-btn reset" data-accion="resetDiseno" type="button">Restablecer</button>
+        <button class="tbar-btn save" id="btnGuardar" data-accion="guardarDiseno" type="button">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span id="txtGuardar">Guardar</span>
+        </button>
+        <a class="tbar-btn" href="index.html">← Sistema</a>
+        <span class="estado-guardado" id="estadoGuardado"></span>
+    </div>
+
+    <div class="design-body">
+        <aside class="d-sidebar">
+            <div class="d-section">
+                <div class="d-section-title"><span>Agregar Elementos</span></div>
+                <div class="add-tools-grid">
+                    <button class="btn-add-tool" data-agregar="text" type="button" title="Campo normal editable por operario">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>
+                        + Campo
+                    </button>
+                    <button class="btn-add-tool" data-agregar="lote_auto" type="button" title="Lote automático por fecha, hora y turno">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+                        + Lote Auto
+                    </button>
+                    <button class="btn-add-tool" data-agregar="static" type="button" title="Texto permanente">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                        + Texto Fijo
+                    </button>
+                    <button class="btn-add-tool" data-agregar="line_h" type="button" title="Línea divisoria horizontal">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="3" y1="12" x2="21" y2="12"/></svg>
+                        + Línea H.
+                    </button>
+                    <button class="btn-add-tool" data-agregar="line_v" type="button" title="Línea divisoria vertical">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="12" y1="3" x2="12" y2="21"/></svg>
+                        + Línea V.
+                    </button>
+                    <button class="btn-add-tool" data-agregar="box" type="button" title="Recuadro / marco libre">
+                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="3" y="3" width="18" height="18" rx="2"/></svg>
+                        + Recuadro
+                    </button>
+                </div>
+                <div class="d-section-title"><span>Elementos en Plantilla</span></div>
+                <div class="el-list" id="elList"></div>
+            </div>
+
+            <div class="d-section" id="alignSection">
+                <div class="d-section-title">Alineación al canvas</div>
+                <div class="align-row-label">Horizontal</div>
+                <div class="align-grid-h">
+                    <button class="align-btn" id="ab-left" data-alinear="left" type="button" title="Alinear izquierda" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="4" x2="4" y2="20"/><rect x="6" y="8" width="10" height="8" rx="1"/></svg> Izq</button>
+                    <button class="align-btn" id="ab-hcenter" data-alinear="hcenter" type="button" title="Centrar horizontal" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="4" x2="12" y2="20"/><rect x="5" y="8" width="14" height="8" rx="1"/></svg> Centro</button>
+                    <button class="align-btn" id="ab-right" data-alinear="right" type="button" title="Alinear derecha" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="20" y1="4" x2="20" y2="20"/><rect x="8" y="8" width="10" height="8" rx="1"/></svg> Der</button>
+                </div>
+                <div class="align-row-label">Vertical</div>
+                <div class="align-grid-v">
+                    <button class="align-btn" id="ab-top" data-alinear="top" type="button" title="Alinear arriba" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="4" x2="20" y2="4"/><rect x="8" y="6" width="8" height="10" rx="1"/></svg> Arriba</button>
+                    <button class="align-btn" id="ab-vcenter" data-alinear="vcenter" type="button" title="Centrar vertical" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="12" x2="20" y2="12"/><rect x="8" y="5" width="8" height="14" rx="1"/></svg> Medio</button>
+                    <button class="align-btn" id="ab-bottom" data-alinear="bottom" type="button" title="Alinear abajo" disabled>
+                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="20" x2="20" y2="20"/><rect x="8" y="8" width="8" height="10" rx="1"/></svg> Abajo</button>
+                </div>
+                <div class="align-row-label" style="margin-top:8px">Copiar posición de</div>
+                <div class="align-to-list" id="alignToList"></div>
+            </div>
+
+            <div class="d-section props-section">
+                <div class="d-section-title">Propiedades</div>
+                <div id="propsPanel"><p class="props-hint">Seleccioná un elemento<br>para editarlo</p></div>
+            </div>
+        </aside>
+
+        <main class="d-main">
+            <div class="editor-wrap" id="editorWrap">
+                <canvas id="editorCanvas" width="512" height="256"></canvas>
+                <div class="editor-overlay" id="editorOverlay"></div>
+                <div id="smartGuidesOverlay"></div>
+            </div>
+            <p class="editor-hint">Arrastrá para mover · Guías magnéticas activas · Clic para propiedades</p>
+            <div class="muestra-titulo">Datos de ejemplo (solo para ver cómo queda; no se guardan)</div>
+            <div class="muestra" id="muestra"></div>
+        </main>
+    </div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="cargando" id="cargando">Conectando con el sistema…</div>
+
+<script type="module">
+// =====================================================================================
+// Diseño de etiquetas · Indupak (solo administrador)
+// El mismo editor del Proyecto Etiquetas: plantillas, elementos, alineación, propiedades, deshacer,
+// cuadrícula y guías, copia de seguridad. Las plantillas se guardan en el sistema
+// (configuracion/etiquetas) y las usa la web de carga de producción para imprimir.
+// Campos que la carga completa sola: cliente (lo escribe el operario al iniciar), código, medida
+// (ancho x largo), operario, máquina, fecha, espesor y lote automático. El resto los escribe el operario.
+// =====================================================================================
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
+import { getAuth, onAuthStateChanged } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
+import { getFirestore, doc, getDoc, setDoc, onSnapshot, serverTimestamp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js';
+import {
+    ANCHO as CW, ALTO as CH, PERFILES_POR_DEFECTO, PLANTILLA_POR_DEFECTO,
+    normalizarPlantilla, dibujarEtiqueta, valoresParaImprimir, camposEditables, sanitizeText,
+} from './js/etiquetas-motor.js';
+import { origenDeCampo } from './js/etiquetas-campos.js';
+
+const app = initializeApp({
+    apiKey: 'AIzaSyBJSEZAZjbClSS9YaDXkoonlI7rTJ7R1dc',
+    authDomain: 'proveedoresindupak.firebaseapp.com',
+    projectId: 'proveedoresindupak',
+    storageBucket: 'proveedoresindupak.firebasestorage.app',
+    messagingSenderId: '396009663496',
+    appId: '1:396009663496:web:e89e6a1731b1f2f3e675bd'
+});
+const auth = getAuth(app);
+const db = getFirestore(app);
+const docEtiquetas = doc(db, 'artifacts/default-app-id/configuracion', 'etiquetas');
+
+const FIELD_COLORS = ['#ec4899', '#06b6d4', '#8b5cf6', '#10b981', '#f97316', '#eab308', '#6366f1', '#14b8a6', '#3b82f6'];
+const GRID = 16, SNAP_DIST = 6, HIST_MAX = 40;
+const $ = id => document.getElementById(id);
+const cp = e => { const s = e.touches ? e.touches[0] : e; return { x: s.clientX, y: s.clientY }; };
+const clonar = o => JSON.parse(JSON.stringify(o));
+const escapeHtml = str => String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+let usuario = null;
+let tplProfiles = {};       // { id: { name, tpl } } — lo guardado en el sistema
+let plantaId = null;        // plantilla que usa primero la web de carga
+let activeProfileId = null; // la que se está editando
+let tpl = {};
+let selEl = null, drag = null;
+let hist = [], histIdx = -1;
+let showGrid = false, snapGuides = true;
+let sucio = false;          // hay cambios sin guardar en la plantilla abierta
+const muestra = {};         // datos de ejemplo para la vista
+
+// ---------- Sesión: solo administrador ----------
+onAuthStateChanged(auth, async user => {
+    if (!user || user.isAnonymous) { location.replace('index.html'); return; }
+    try {
+        const perfil = await getDoc(doc(db, 'artifacts/default-app-id/usuarios', user.uid));
+        const datos = perfil.exists() ? perfil.data() : null;
+        if (!datos || datos.activo === false || datos.rol !== 'admin') {
+            $('cargando').innerHTML = 'El diseño de etiquetas es solo para el administrador.<br><br><a href="index.html">Volver al sistema</a>';
+            return;
+        }
+        usuario = { uid: user.uid, nombre: datos.nombre || datos.usuario };
+    } catch (e) {
+        $('cargando').innerHTML = 'No se pudo verificar tu usuario. Revisá la conexión.<br><br><a href="index.html">Volver al sistema</a>';
+        return;
+    }
+    let primera = true;
+    onSnapshot(docEtiquetas, snap => {
+        const d = snap.exists() ? snap.data() : null;
+        const perfiles = d && d.perfiles && Object.keys(d.perfiles).length ? d.perfiles : clonar(PERFILES_POR_DEFECTO);
+        for (const p of Object.values(perfiles)) normalizarPlantilla(p.tpl);
+        tplProfiles = perfiles;
+        plantaId = d?.activo && perfiles[d.activo] ? d.activo : Object.keys(perfiles)[0];
+        if (primera) {
+            primera = false;
+            $('cargando').hidden = true;
+            if (!snap.exists()) $('estadoGuardado').textContent = 'Todavía no hay etiquetas guardadas en el sistema: tocá Guardar para crearlas.';
+            cambiarPerfilActivo(plantaId, true);
+        } else {
+            // Otro administrador guardó: si no hay cambios propios sin guardar, se muestra lo nuevo.
+            if (!tplProfiles[activeProfileId]) cambiarPerfilActivo(plantaId, true);
+            else if (!sucio) cambiarPerfilActivo(activeProfileId, true);
+            else actualizarSelectsPerfiles();
+        }
+    }, e => {
+        console.error(e);
+        $('cargando').hidden = false;
+        $('cargando').innerHTML = 'No se pudo leer el diseño de etiquetas.<br><br><a href="index.html">Volver al sistema</a>';
+    });
+});
+
+// ---------- Guardado en el sistema ----------
+async function guardarEnSistema(mensaje) {
+    $('estadoGuardado').textContent = 'Guardando…';
+    try {
+        await setDoc(docEtiquetas, { perfiles: tplProfiles, activo: plantaId, actualizadoEn: serverTimestamp(), actualizadoPor: usuario.nombre || usuario.uid });
+        $('estadoGuardado').textContent = '✓ Guardado en el sistema';
+        if (mensaje) toast(mensaje);
+        return true;
+    } catch (e) {
+        console.error(e);
+        $('estadoGuardado').textContent = '';
+        toast('No se pudo guardar: ' + (e.message || e), true);
+        return false;
+    }
+}
+function marcarSucio(v = true) {
+    sucio = v;
+    $('btnGuardar').classList.toggle('sucio', v);
+    $('txtGuardar').textContent = v ? 'Guardar *' : 'Guardar';
+    if (v) $('estadoGuardado').textContent = 'Cambios sin guardar';
+}
+
+// ---------- Plantillas ----------
+function actualizarSelectsPerfiles() {
+    const sel = $('designTplSelect');
+    sel.innerHTML = '';
+    for (const [id, prof] of Object.entries(tplProfiles)) {
+        const opt = document.createElement('option');
+        opt.value = id;
+        opt.textContent = (id === plantaId ? '★ ' : '') + prof.name;
+        opt.selected = id === activeProfileId;
+        sel.appendChild(opt);
+    }
+    $('btnPlanta').classList.toggle('on', activeProfileId === plantaId);
+    $('btnPlanta').textContent = activeProfileId === plantaId ? '★ Usada en planta' : '★ Usar en planta';
+}
+function cambiarPerfilActivo(id, forzar) {
+    if (!tplProfiles[id]) return;
+    if (!forzar && sucio && !confirm('Hay cambios sin guardar en esta plantilla. ¿Descartarlos?')) { actualizarSelectsPerfiles(); return; }
+    activeProfileId = id;
+    tpl = clonar(tplProfiles[id].tpl);
+    normalizarPlantilla(tpl);
+    marcarSucio(false);
+    actualizarSelectsPerfiles();
+    initHist();
+    renderChips();
+    selectEl(selEl && tpl[selEl] ? selEl : null);
+    renderMuestra();
+    redraw();
+}
+$('designTplSelect').addEventListener('change', e => cambiarPerfilActivo(e.target.value));
+
+async function nuevoPerfil() {
+    if (sucio && !confirm('Hay cambios sin guardar en esta plantilla. ¿Descartarlos?')) return;
+    const nombre = prompt('Nombre de la nueva plantilla:', 'Nueva Plantilla');
+    if (!nombre || !nombre.trim()) return;
+    const id = 'tpl_' + Date.now();
+    tplProfiles[id] = { name: nombre.trim(), tpl: clonar(PLANTILLA_POR_DEFECTO) };
+    activeProfileId = id;
+    if (await guardarEnSistema('✓ Plantilla creada')) cambiarPerfilActivo(id, true);
+}
+async function duplicarPerfil() {
+    const act = tplProfiles[activeProfileId];
+    const nombre = prompt('Nombre para la plantilla duplicada:', act ? act.name + ' (Copia)' : 'Plantilla Copia');
+    if (!nombre || !nombre.trim()) return;
+    const id = 'tpl_' + Date.now();
+    tplProfiles[id] = { name: nombre.trim(), tpl: clonar(tpl) };   // con lo que se ve ahora (aunque no esté guardado)
+    if (await guardarEnSistema('✓ Plantilla duplicada')) cambiarPerfilActivo(id, true);
+}
+async function renombrarPerfil() {
+    const act = tplProfiles[activeProfileId];
+    if (!act) return;
+    const nuevo = prompt('Nuevo nombre para la plantilla:', act.name);
+    if (!nuevo || !nuevo.trim()) return;
+    act.name = nuevo.trim();
+    actualizarSelectsPerfiles();
+    await guardarEnSistema("✓ Plantilla renombrada a '" + act.name + "'");
+}
+async function eliminarPerfil() {
+    if (Object.keys(tplProfiles).length <= 1) { alert('No podés eliminar la única plantilla.'); return; }
+    const act = tplProfiles[activeProfileId];
+    if (!confirm("¿Seguro que querés eliminar la plantilla '" + act.name + "'?")) return;
+    delete tplProfiles[activeProfileId];
+    if (plantaId === activeProfileId) plantaId = Object.keys(tplProfiles)[0];
+    const siguiente = plantaId;
+    if (await guardarEnSistema('Plantilla eliminada')) cambiarPerfilActivo(siguiente, true);
+}
+async function usarEnPlanta() {
+    if (activeProfileId === plantaId) return;
+    plantaId = activeProfileId;
+    actualizarSelectsPerfiles();
+    await guardarEnSistema('★ "' + tplProfiles[plantaId].name + '" es la plantilla de la web de carga');
+}
+
+async function guardarDiseno() {
+    tplProfiles[activeProfileId].tpl = clonar(tpl);
+    if (await guardarEnSistema()) {
+        marcarSucio(false);
+        $('txtGuardar').textContent = '✓ Guardado';
+        setTimeout(() => { if (!sucio) $('txtGuardar').textContent = 'Guardar'; }, 1600);
+    }
+}
+function resetDiseno() {
+    if (!confirm('¿Restablecer esta plantilla a sus valores predeterminados?')) return;
+    tpl = clonar(PLANTILLA_POR_DEFECTO);
+    initHist(); marcarSucio();
+    redraw(); renderHandles(); renderChips(); renderProps(); renderMuestra();
+}
+
+// ---------- Copia de seguridad (también lee la del programa de etiquetas anterior) ----------
+function exportarBackup() {
+    const data = {
+        app: 'INDUPAK Etiquetas Industriales', version: 'sistema-1',
+        fechaExportacion: new Date().toISOString(),
+        profiles: tplProfiles, activeProfileId: plantaId,
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'indupak-etiquetas-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+    a.click();
+    URL.revokeObjectURL(url);
+}
+$('backupFileInput').addEventListener('change', event => {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async e => {
+        try {
+            const data = JSON.parse(e.target.result);
+            if (!data.profiles || typeof data.profiles !== 'object' || !Object.keys(data.profiles).length) {
+                alert('❌ El archivo no contiene un formato de copia de seguridad válido.');
+                return;
+            }
+            if (!confirm('Se van a reemplazar TODAS las plantillas del sistema por las del archivo (' + Object.keys(data.profiles).length + '). ¿Seguir?')) return;
+            const perfiles = {};
+            for (const [id, p] of Object.entries(data.profiles)) {
+                if (!p || !p.tpl) continue;
+                perfiles[id] = { name: String(p.name || id), tpl: normalizarPlantilla(clonar(p.tpl)) };
+            }
+            tplProfiles = perfiles;
+            plantaId = data.activeProfileId && perfiles[data.activeProfileId] ? data.activeProfileId : Object.keys(perfiles)[0];
+            if (await guardarEnSistema('✓ Plantillas restauradas')) cambiarPerfilActivo(plantaId, true);
+        } catch (err) {
+            alert('❌ Error al procesar el archivo: ' + err.message);
+        } finally {
+            event.target.value = '';
+        }
+    };
+    reader.readAsText(file);
+});
+
+// ---------- Agregar / eliminar elementos ----------
+function agregarElemento(tipo) {
+    const colorIndex = Object.keys(tpl).length % FIELD_COLORS.length;
+    const key = 'e_' + tipo + '_' + Date.now().toString(36);
+    let nuevo = null;
+    if (tipo === 'text') {
+        const nombre = prompt('Nombre del nuevo campo (ej. Lote, Operario, Bulto, Fecha):', 'Nuevo Campo');
+        if (!nombre || !nombre.trim()) return;
+        const labelClean = nombre.trim().toUpperCase();
+        nuevo = { type: 'text', label: labelClean, color: FIELD_COLORS[colorIndex], x: 256, y: Math.min(210, 40 + (Object.keys(tpl).length * 30)), fs: 22, bold: true, align: 'center', autoFit: false, border: false, borderWidth: 2, bg: false, textColor: '#000', visible: true, placeholder: 'INGRESAR ' + labelClean };
+    } else if (tipo === 'lote_auto') {
+        nuevo = { type: 'text', label: 'LOTE', isLoteAuto: true, prefix: 'LOTE: ', color: '#f97316', x: 256, y: 170, fs: 20, bold: true, align: 'center', autoFit: false, border: true, borderWidth: 1, bg: false, textColor: '#000', visible: true, placeholder: 'LOTE AUTOMÁTICO' };
+    } else if (tipo === 'static') {
+        const texto = prompt('Texto fijo / permanente a mostrar (ej. INDUSTRIA ARGENTINA, INDUPAK S.A., CONTROL OK):', 'TEXTO FIJO');
+        if (!texto || !texto.trim()) return;
+        nuevo = { type: 'static', label: 'TEXTO: ' + texto.trim().toUpperCase().slice(0, 14), fixedText: texto.trim().toUpperCase(), color: FIELD_COLORS[colorIndex], x: 256, y: 128, fs: 18, bold: true, align: 'center', autoFit: false, border: false, borderWidth: 2, bg: false, textColor: '#000', visible: true };
+    } else if (tipo === 'line_h') {
+        nuevo = { type: 'line_h', label: 'LÍNEA HORIZONTAL', color: '#71717a', x: 16, y: 128, w: 480, thickness: 2, visible: true };
+    } else if (tipo === 'line_v') {
+        nuevo = { type: 'line_v', label: 'LÍNEA VERTICAL', color: '#71717a', x: 256, y: 16, h: 224, thickness: 2, visible: true };
+    } else if (tipo === 'box') {
+        nuevo = { type: 'box', label: 'RECUADRO LIBRE', color: '#a1a1aa', x: 180, y: 90, w: 150, h: 75, thickness: 2, bg: false, visible: true };
+    }
+    if (!nuevo) return;
+    tpl[key] = nuevo;
+    pushHist();
+    renderChips(); renderHandles(); selectEl(key); redraw(); renderMuestra();
+    toast('✓ Elemento agregado');
+}
+function eliminarCampo(key) {
+    if (!tpl[key]) return;
+    if (!confirm("¿Eliminar el elemento '" + (tpl[key].label || key) + "' de esta plantilla?")) return;
+    delete tpl[key];
+    pushHist();
+    selEl = null;
+    renderChips(); renderHandles(); renderProps(); redraw(); renderMuestra();
+    toast('Elemento eliminado');
+}
+
+// ---------- Dibujo con datos de ejemplo ----------
+function valoresMuestra() {
+    const v = {};
+    for (const { clave, el } of camposEditables(tpl)) {
+        v[clave] = muestra[clave] ?? String(el.placeholder || el.label || '').replace(/^ej\.\s*/i, '').replace(/^INGRESAR\s+/i, '');
+    }
+    return valoresParaImprimir(tpl, v);
+}
+function redraw() { dibujarEtiqueta($('editorCanvas'), tpl, valoresMuestra()); }
+function renderMuestra() {
+    const cont = $('muestra');
+    cont.innerHTML = camposEditables(tpl).map(({ clave, el }) =>
+        `<label>${escapeHtml(el.label)}<input class="prop-input" data-muestra="${escapeHtml(clave)}" value="${escapeHtml(muestra[clave] ?? '')}" placeholder="${escapeHtml(String(el.placeholder || '').replace(/^ej\.\s*/i, '').replace(/^INGRESAR\s+/i, ''))}"></label>`).join('');
+}
+$('muestra').addEventListener('input', e => {
+    const k = e.target.dataset.muestra;
+    if (!k) return;
+    muestra[k] = sanitizeText(e.target.value);
+    redraw();
+});
+
+// ---------- Lista, selección y propiedades ----------
+function renderChips() {
+    const list = $('elList');
+    list.innerHTML = '';
+    for (const [name, meta] of Object.entries(tpl)) {
+        const b = document.createElement('button');
+        b.className = 'el-btn' + (selEl === name ? ' sel' : '');
+        b.type = 'button';
+        const origen = origenDeCampo(name, meta);
+        b.innerHTML = '<span class="el-color-dot" style="background:' + escapeHtml(meta.color || '#fff') + '"></span>' + escapeHtml(meta.label || name)
+            + (origen ? '<span class="el-origen" title="' + escapeHtml(origen.ayuda) + '">' + escapeHtml(origen.corto) + '</span>' : '');
+        b.onclick = () => selectEl(name);
+        list.appendChild(b);
+    }
+}
+function selectEl(name) {
+    selEl = name;
+    renderChips(); renderHandles(); renderProps(); renderAlignToList();
+}
+function renderProps() {
+    const panel = $('propsPanel');
+    if (!selEl || !tpl[selEl]) { panel.innerHTML = '<p class="props-hint">Seleccioná un elemento<br>para editarlo</p>'; return; }
+    const e = tpl[selEl];
+    const isVisible = e.visible !== false;
+    const isBlack = (e.textColor || '#000') !== '#fff';
+    const s = JSON.stringify(selEl).replace(/"/g, '&quot;');
+
+    if (e.type === 'line_h' || e.type === 'line_v' || e.type === 'box') {
+        let sizeHtml = '';
+        if (e.type === 'line_h') sizeHtml = '<div class="prop-row"><div class="prop-label">Largo / Ancho (px)</div><input class="prop-input" type="number" value="' + (e.w || 480) + '" data-prop="w" data-num></div>';
+        else if (e.type === 'line_v') sizeHtml = '<div class="prop-row"><div class="prop-label">Alto / Longitud (px)</div><input class="prop-input" type="number" value="' + (e.h || 220) + '" data-prop="h" data-num></div>';
+        else sizeHtml = '<div class="prop-row xy-row"><div><div class="prop-label">Ancho (px)</div><input class="prop-input" type="number" value="' + (e.w || 120) + '" data-prop="w" data-num></div><div><div class="prop-label">Alto (px)</div><input class="prop-input" type="number" value="' + (e.h || 50) + '" data-prop="h" data-num></div></div>';
+        panel.innerHTML =
+            '<div class="prop-row"><div class="prop-label">Nombre del elemento</div><input class="prop-input" value="' + escapeHtml(e.label) + '" data-prop="label" data-vivo></div>' +
+            sizeHtml +
+            '<div class="prop-row"><div class="prop-label">Grosor de línea (px)</div><div class="prop-stepper">' +
+                '<button class="prop-stepper-btn" type="button" data-adj="thickness" data-d="-1">−</button><span class="prop-stepper-sep"></span>' +
+                '<input class="prop-stepper-val" type="number" min="1" max="10" value="' + (e.thickness || 2) + '" data-prop="thickness" data-num data-vivo>' +
+                '<span class="prop-stepper-sep"></span><button class="prop-stepper-btn" type="button" data-adj="thickness" data-d="1">+</button></div></div>' +
+            (e.type === 'box'
+                ? '<div class="prop-row"><div class="prop-label">Estilo</div><div class="prop-toggles"><button class="prop-toggle ' + (e.bg ? 'on' : '') + '" type="button" data-toggle="bg">■ Fondo Relleno</button><button class="prop-toggle ' + (isVisible ? '' : 'on-warn') + '" type="button" data-toggle="visible">' + (isVisible ? 'Visible' : 'Oculto') + '</button></div></div>'
+                : '<div class="prop-row"><div class="prop-toggles"><button class="prop-toggle ' + (isVisible ? '' : 'on-warn') + '" type="button" data-toggle="visible">' + (isVisible ? 'Visible' : 'Oculto') + '</button></div></div>') +
+            '<div class="prop-row xy-row"><div><div class="prop-label">Posición X</div><input class="prop-input" id="pX" type="number" value="' + e.x + '" data-prop="x" data-num></div><div><div class="prop-label">Posición Y</div><input class="prop-input" id="pY" type="number" value="' + e.y + '" data-prop="y" data-num></div></div>' +
+            '<div class="prop-row" style="margin-top:14px"><button class="modal-btn danger" style="width:100%;padding:7px;font-size:0.75rem" type="button" data-eliminar="' + s + '">🗑 Eliminar elemento</button></div>';
+        return;
+    }
+
+    const origen = origenDeCampo(selEl, e);
+    const headerHtml = '<div class="prop-row"><div class="prop-label">Nombre del campo</div><input class="prop-input" id="pLabel" value="' + escapeHtml(e.label) + '" data-prop="label" data-vivo>' +
+        (e.type !== 'static' ? '<div class="prop-nota">' + escapeHtml(origen ? origen.ayuda : 'Lo escribe el operario al iniciar el trabajo (y lo puede cambiar al imprimir).') + '</div>' : '') + '</div>';
+    const textFixedInputs = e.type === 'static'
+        ? '<div class="prop-row"><div class="prop-label">Texto Permanente</div><input class="prop-input" value="' + escapeHtml(e.fixedText || '') + '" data-prop="fixedText" data-vivo></div>'
+        : '<div class="prop-row xy-row"><div><div class="prop-label">Prefijo (Fijo)</div><input class="prop-input" placeholder="ej. LOTE: " value="' + escapeHtml(e.prefix || '') + '" data-prop="prefix" data-vivo></div><div><div class="prop-label">Sufijo (Fijo)</div><input class="prop-input" placeholder="ej.  U" value="' + escapeHtml(e.suffix || '') + '" data-prop="suffix" data-vivo></div></div>';
+    panel.innerHTML = headerHtml + textFixedInputs +
+        '<div class="prop-row"><div class="prop-label">Tamaño de fuente</div><div class="prop-stepper">' +
+            '<button class="prop-stepper-btn" type="button" data-adj="fs" data-d="-2">−</button><span class="prop-stepper-sep"></span>' +
+            '<input class="prop-stepper-val" id="pFs" type="number" min="8" value="' + e.fs + '" data-prop="fs" data-num data-vivo>' +
+            '<span class="prop-stepper-sep"></span><button class="prop-stepper-btn" type="button" data-adj="fs" data-d="2">+</button></div></div>' +
+        '<div class="prop-row"><div class="prop-label">Forma y Estilo</div><div class="prop-toggles">' +
+            '<button class="prop-toggle ' + (e.border ? 'on' : '') + '" type="button" data-toggle="border" title="Recuadro / Marco">▢ Recuadro</button>' +
+            '<button class="prop-toggle ' + (e.bg ? 'on' : '') + '" type="button" data-toggle="bg" title="Fondo negro">■ Fondo</button>' +
+            '<button class="prop-toggle ' + (e.bold ? 'on' : '') + '" type="button" data-toggle="bold" title="Negrita"><strong>B</strong> Negrita</button>' +
+            '<button class="prop-toggle ' + (e.autoFit ? 'on' : '') + '" type="button" data-toggle="autoFit" title="Ajuste automático de texto largo">AutoFit</button>' +
+            '<button class="prop-toggle ' + (isVisible ? '' : 'on-warn') + '" type="button" data-toggle="visible" title="Mostrar / ocultar">' + (isVisible ? 'Visible' : 'Oculto') + '</button>' +
+        '</div></div>' +
+        '<div class="prop-row"><div class="prop-label">Color texto</div><div class="color-btns">' +
+            '<button class="color-btn ' + (isBlack ? 'sel' : '') + '" style="background:#fff;color:#111" type="button" data-color="#000">■ Negro</button>' +
+            '<button class="color-btn ' + (!isBlack ? 'sel' : '') + '" style="background:#1a1a1a;color:#fff" type="button" data-color="#fff">□ Blanco</button>' +
+        '</div></div>' +
+        '<div class="prop-row xy-row"><div><div class="prop-label">Posición X</div><input class="prop-input" id="pX" type="number" value="' + e.x + '" data-prop="x" data-num></div><div><div class="prop-label">Posición Y</div><input class="prop-input" id="pY" type="number" value="' + e.y + '" data-prop="y" data-num></div></div>' +
+        '<div class="prop-row" style="margin-top:14px"><button class="modal-btn danger" style="width:100%;padding:7px;font-size:0.75rem" type="button" data-eliminar="' + s + '">🗑 Eliminar campo</button></div>';
+}
+// Eventos del panel de propiedades (texto en vivo, números al confirmar, botones).
+const panel = $('propsPanel');
+function valorDe(input) {
+    if ('num' in input.dataset) return +input.value;
+    const p = input.dataset.prop;
+    return (p === 'label' || p === 'fixedText' || p === 'prefix' || p === 'suffix') ? input.value.toUpperCase() : input.value;
+}
+panel.addEventListener('input', e => { const i = e.target.closest('[data-prop][data-vivo]'); if (i) setProp(i.dataset.prop, valorDe(i)); });
+panel.addEventListener('change', e => { const i = e.target.closest('[data-prop]:not([data-vivo])'); if (i) setProp(i.dataset.prop, valorDe(i)); });
+panel.addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    if (b.dataset.adj) adjProp(b.dataset.adj, +b.dataset.d);
+    else if (b.dataset.toggle) toggleProp(b.dataset.toggle);
+    else if (b.dataset.color) setColor(b.dataset.color);
+    else if (b.dataset.eliminar) eliminarCampo(JSON.parse(b.dataset.eliminar));
+});
+function adjProp(k, d) {
+    if (!selEl || !tpl[selEl]) return;
+    tpl[selEl][k] = k === 'fs' ? Math.max(8, tpl[selEl][k] + d) : (k === 'thickness' ? Math.max(1, (tpl[selEl][k] || 2) + d) : tpl[selEl][k] + d);
+    pushHist(); afterProp();
+    const t = panel.querySelector('[data-prop="thickness"]'); if (t) t.value = tpl[selEl].thickness;
+}
+function setProp(k, v) {
+    if (!selEl || !tpl[selEl]) return;
+    if ((k === 'x' || k === 'y' || k === 'w' || k === 'h' || k === 'fs' || k === 'thickness') && !Number.isFinite(v)) return;
+    tpl[selEl][k] = v;
+    pushHist();
+    if (k === 'label') { renderChips(); renderAlignToList(); renderMuestra(); }
+    afterProp();
+}
+function afterProp() {
+    redraw(); renderHandles();
+    const e = tpl[selEl];
+    if (!e) return;
+    const fs = $('pFs'); if (fs && document.activeElement !== fs) fs.value = e.fs;
+    const px = $('pX'); if (px && document.activeElement !== px) px.value = e.x;
+    const py = $('pY'); if (py && document.activeElement !== py) py.value = e.y;
+}
+function toggleProp(k) {
+    if (!selEl || !tpl[selEl]) return;
+    tpl[selEl][k] = !tpl[selEl][k];
+    pushHist();
+    redraw(); renderHandles(); renderProps();
+    if (k === 'visible') renderMuestra();
+}
+function setColor(v) {
+    if (!selEl || !tpl[selEl]) return;
+    tpl[selEl].textColor = v;
+    pushHist();
+    redraw(); renderHandles(); renderProps();
+}
+
+function renderHandles() {
+    const ov = $('editorOverlay');
+    ov.innerHTML = '';
+    for (const [name, e] of Object.entries(tpl)) {
+        const h = document.createElement('div');
+        h.className = 'd-handle' + (selEl === name ? ' sel' : '');
+        h.style.setProperty('--hc', e.color || '#fff');
+        h.style.left = (e.x / CW * 100) + '%';
+        h.style.top = (e.y / CH * 100) + '%';
+        h.style.opacity = e.visible === false ? '0.35' : '';
+        h.innerHTML = '<span class="d-handle-dot"></span>' + escapeHtml(e.label || name) + (e.visible === false ? ' <span style="opacity:.7;font-size:.9em">[oculto]</span>' : '');
+        h.addEventListener('mousedown', ev => startDrag(ev, name), { passive: false });
+        h.addEventListener('touchstart', ev => startDrag(ev, name), { passive: false });
+        h.addEventListener('click', ev => { ev.stopPropagation(); selectEl(name); });
+        ov.appendChild(h);
+    }
+}
+
+// ---------- Arrastrar con guías magnéticas ----------
+function startDrag(e, name) {
+    e.preventDefault(); e.stopPropagation();
+    selectEl(name);
+    const rect = $('editorWrap').getBoundingClientRect();
+    const pos = cp(e);
+    drag = { name, sx: pos.x, sy: pos.y, ox: tpl[name].x, oy: tpl[name].y, rx: rect.width / CW, ry: rect.height / CH, movio: false };
+}
+function onDragMove(e) {
+    if (!drag) return;
+    if (e.cancelable) e.preventDefault();
+    const pos = cp(e);
+    let rawX = Math.round(drag.ox + (pos.x - drag.sx) / drag.rx);
+    let rawY = Math.round(drag.oy + (pos.y - drag.sy) / drag.ry);
+    if (showGrid) { rawX = Math.round(rawX / GRID) * GRID; rawY = Math.round(rawY / GRID) * GRID; }
+    if (snapGuides) { const r = aplicarGuiasInteligentes(drag.name, rawX, rawY); rawX = r.x; rawY = r.y; }
+    else limpiarGuias();
+    if (rawX !== tpl[drag.name].x || rawY !== tpl[drag.name].y) drag.movio = true;
+    tpl[drag.name].x = rawX;
+    tpl[drag.name].y = rawY;
+    redraw(); renderHandles(); afterProp();
+}
+function onDragEnd() {
+    if (drag) { if (drag.movio) pushHist(); limpiarGuias(); }
+    drag = null;
+}
+function aplicarGuiasInteligentes(draggedName, targetX, targetY) {
+    const overlay = $('smartGuidesOverlay');
+    overlay.innerHTML = '';
+    let finalX = targetX, finalY = targetY;
+    const targetsX = [{ pos: CW / 2 }, { pos: 16 }, { pos: CW - 16 }];
+    const targetsY = [{ pos: CH / 2 }, { pos: 16 }, { pos: CH - 16 }];
+    for (const [name, el] of Object.entries(tpl)) {
+        if (name === draggedName) continue;
+        targetsX.push({ pos: el.x }); targetsY.push({ pos: el.y });
+    }
+    for (const t of targetsX) {
+        if (Math.abs(targetX - t.pos) <= SNAP_DIST) {
+            finalX = t.pos;
+            const line = document.createElement('div'); line.className = 'smart-guide-x'; line.style.left = (t.pos / CW * 100) + '%'; overlay.appendChild(line);
+            break;
+        }
+    }
+    for (const t of targetsY) {
+        if (Math.abs(targetY - t.pos) <= SNAP_DIST) {
+            finalY = t.pos;
+            const line = document.createElement('div'); line.className = 'smart-guide-y'; line.style.top = (t.pos / CH * 100) + '%'; overlay.appendChild(line);
+            break;
+        }
+    }
+    return { x: finalX, y: finalY };
+}
+function limpiarGuias() { $('smartGuidesOverlay').innerHTML = ''; }
+document.addEventListener('mousemove', onDragMove);
+document.addEventListener('mouseup', onDragEnd);
+document.addEventListener('touchmove', onDragMove, { passive: false });
+document.addEventListener('touchend', onDragEnd);
+
+// ---------- Deshacer / rehacer (cada cambio guarda el estado nuevo) ----------
+function pushHist() {
+    hist = hist.slice(0, histIdx + 1);
+    hist.push(JSON.stringify(tpl));
+    if (hist.length > HIST_MAX) hist.shift(); else histIdx++;
+    updateUndoBtns();
+    marcarSucio();
+}
+function restaurarHist() {
+    tpl = JSON.parse(hist[histIdx]);
+    if (selEl && !tpl[selEl]) selEl = null;
+    marcarSucio(hist[histIdx] !== JSON.stringify(tplProfiles[activeProfileId]?.tpl));
+    redraw(); renderHandles(); renderChips(); renderProps(); renderAlignToList(); renderMuestra(); updateUndoBtns();
+}
+function undo() { if (histIdx <= 0) return; histIdx--; restaurarHist(); }
+function redo() { if (histIdx >= hist.length - 1) return; histIdx++; restaurarHist(); }
+function updateUndoBtns() { $('btnUndo').disabled = histIdx <= 0; $('btnRedo').disabled = histIdx >= hist.length - 1; }
+function initHist() { hist = [JSON.stringify(tpl)]; histIdx = 0; updateUndoBtns(); }
+function toggleGrid() { showGrid = !showGrid; $('editorWrap').classList.toggle('grid-on', showGrid); $('btnGrid').classList.toggle('active', showGrid); }
+function toggleSnap() { snapGuides = !snapGuides; $('btnSnap').classList.toggle('active', snapGuides); if (!snapGuides) limpiarGuias(); }
+
+// ---------- Alineación ----------
+function alignEl(dir) {
+    if (!selEl || !tpl[selEl]) return;
+    const e = tpl[selEl];
+    switch (dir) {
+        case 'left': e.x = 16; if (e.align) e.align = 'left'; break;
+        case 'hcenter': e.x = CW / 2; if (e.align) e.align = 'center'; break;
+        case 'right': e.x = CW - 16; if (e.align) e.align = 'right'; break;
+        case 'top': e.y = 18; break;
+        case 'vcenter': e.y = CH / 2; break;
+        case 'bottom': e.y = CH - 18; break;
+    }
+    pushHist(); redraw(); renderHandles(); afterProp();
+}
+function alignToEl(targetName, axis) {
+    if (!selEl || !tpl[selEl] || selEl === targetName || !tpl[targetName]) return;
+    if (axis === 'x') tpl[selEl].x = tpl[targetName].x;
+    if (axis === 'y') tpl[selEl].y = tpl[targetName].y;
+    pushHist(); redraw(); renderHandles(); afterProp();
+}
+function renderAlignToList() {
+    const list = $('alignToList');
+    list.innerHTML = '';
+    ['ab-left', 'ab-hcenter', 'ab-right', 'ab-top', 'ab-vcenter', 'ab-bottom'].forEach(id => { $(id).disabled = !selEl; });
+    if (!selEl || !tpl[selEl]) return;
+    for (const [name, meta] of Object.entries(tpl)) {
+        if (name === selEl) continue;
+        const row = document.createElement('div');
+        row.className = 'align-to-row';
+        row.innerHTML = '<span class="align-to-label"><span class="align-to-dot" style="background:' + escapeHtml(meta.color || '#fff') + '"></span>' + escapeHtml(meta.label || name) + '</span>' +
+            '<button class="align-xy-btn" type="button">X</button><button class="align-xy-btn" type="button">Y</button>';
+        const [bx, by] = row.querySelectorAll('button');
+        bx.onclick = () => alignToEl(name, 'x');
+        by.onclick = () => alignToEl(name, 'y');
+        list.appendChild(row);
+    }
+}
+document.querySelectorAll('[data-alinear]').forEach(b => b.addEventListener('click', () => alignEl(b.dataset.alinear)));
+document.querySelectorAll('[data-agregar]').forEach(b => b.addEventListener('click', () => agregarElemento(b.dataset.agregar)));
+
+// ---------- Barra de herramientas y teclado ----------
+const ACCIONES = {
+    nuevoPerfil, duplicarPerfil, renombrarPerfil, eliminarPerfil, usarEnPlanta, undo, redo, toggleGrid, toggleSnap,
+    exportarBackup, importarBackup: () => $('backupFileInput').click(), resetDiseno, guardarDiseno,
+};
+document.querySelector('.design-bar').addEventListener('click', e => {
+    const b = e.target.closest('[data-accion]');
+    if (b && ACCIONES[b.dataset.accion]) ACCIONES[b.dataset.accion]();
+});
+document.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key.toLowerCase() === 's') { e.preventDefault(); guardarDiseno(); return; }
+    const tag = document.activeElement ? document.activeElement.tagName : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (e.ctrlKey && e.key.toLowerCase() === 'z') { e.preventDefault(); undo(); }
+    if (e.ctrlKey && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); }
+    if (e.key === 'Escape') selectEl(null);
+});
+window.addEventListener('beforeunload', e => { if (sucio) { e.preventDefault(); e.returnValue = ''; } });
+
+let toastTimer = null;
+function toast(texto, error = false) {
+    const t = $('toast');
+    t.textContent = texto;
+    t.classList.toggle('err', error);
+    t.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => t.classList.remove('show'), error ? 5000 : 2600);
+}
+</script>
+</body>
+</html>

@@ -61,13 +61,13 @@ input { font: inherit; }
     --color: var(--acento);
     background: var(--panel); border: 2px solid var(--borde); border-left: 8px solid var(--color);
     border-radius: var(--radio); padding: clamp(8px, 1.4vh, 14px) clamp(12px, 2vw, 20px);
-    text-align: left; display: grid; gap: 2px; min-height: clamp(64px, 10vh, 100px); min-width: 0;
+    text-align: left; display: grid; gap: 2px; min-height: clamp(56px, 8.5vh, 100px); min-width: 0;
     transition: transform .08s, background .15s;
     user-select: none;
 }
 .ciclico:active { transform: scale(.98); background: var(--panel-2); }
 .ciclico .etq { font-size: clamp(11px, 1.6vh, 14px); letter-spacing: 1.5px; color: var(--suave); font-weight: 600; display: flex; justify-content: space-between; }
-.ciclico .valor { font-size: clamp(24px, 4.6vh, 42px); font-weight: 800; line-height: 1.05; color: var(--color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ciclico .valor { font-size: clamp(22px, 4vh, 42px); font-weight: 800; line-height: 1.05; color: var(--color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ciclico.operario { --color: var(--texto); }
 .ciclico.vacio { --color: var(--borde); }
 .ciclico.vacio .valor { color: #4a5361; font-weight: 700; }
@@ -99,6 +99,12 @@ input { font: inherit; }
 .por { color: var(--suave); font-size: clamp(20px, 3.4vh, 30px); font-weight: 700; padding-bottom: 6px; }
 .recordada { font-size: 11px; letter-spacing: .3px; color: var(--verde); background: rgba(31,191,117,.12); border-radius: 6px; padding: 1px 6px; font-weight: 600; display: none; }
 .campo.con-recuerdo .recordada { display: inline; }
+/* Campos de la etiqueta (cliente y los que agregue el diseño): más bajos que código y medida */
+.campo.chico { padding-top: clamp(3px, .6vh, 8px); padding-bottom: clamp(3px, .6vh, 8px); gap: 0; }
+.campo.chico label { min-height: 14px; font-size: clamp(10px, 1.4vh, 13px); }
+.campo.chico input { font-size: clamp(17px, 2.7vh, 26px); text-transform: uppercase; }
+#campo-cliente { grid-column: span 2; }
+.campo .opcional { font-size: 10px; letter-spacing: .5px; color: #5d6775; font-weight: 600; }
 .lapiz { display: none; margin-left: auto; background: var(--panel-2); border: 1px solid var(--borde); border-radius: 8px; padding: 2px 8px; font-size: 13px; color: var(--suave); }
 .campo.con-recuerdo .lapiz { display: inline-block; }
 
@@ -120,7 +126,7 @@ input { font: inherit; }
 .tarjeta {
     --color: var(--acento);
     background: var(--panel); border: 2px solid var(--borde); border-left: 8px solid var(--color);
-    border-radius: var(--radio); padding: 10px 14px 12px; display: grid; gap: 8px; min-width: 0;
+    border-radius: var(--radio); padding: 8px 14px 10px; display: grid; gap: 6px; min-width: 0; align-content: start;
 }
 .t-cab { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .t-maquina { font-size: 22px; font-weight: 900; color: var(--color); white-space: nowrap; }
@@ -129,7 +135,14 @@ input { font: inherit; }
 .t-anular[hidden] { display: none; }
 .t-info { color: var(--suave); font-size: 15px; font-variant-numeric: tabular-nums; }
 .t-info b { color: var(--texto); }
-.t-reloj { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.t-reloj { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "contador boton" "estado boton"; align-items: center; column-gap: 10px; row-gap: 2px; }
+.t-reloj .t-contador { grid-area: contador; }
+.t-reloj .t-estado { grid-area: estado; line-height: 1.25; }
+.t-reloj .t-imprimir1 { grid-area: boton; }
+/* Botón grande: imprime 1 etiqueta al toque */
+.t-imprimir1 { background: var(--acento); color: #031225; border: 0; border-radius: 12px; font-size: 18px; font-weight: 900; letter-spacing: .3px; min-height: 46px; padding: 0 14px; box-shadow: 0 3px 0 #2a6db5; white-space: nowrap; }
+.t-imprimir1:active { transform: translateY(2px); box-shadow: 0 1px 0 #2a6db5; }
+.t-imprimir1:disabled { filter: grayscale(.5) brightness(.75); }
 .t-contador { font-size: clamp(30px, 5vh, 42px); font-weight: 900; font-variant-numeric: tabular-nums; color: var(--verde); line-height: 1; }
 .t-estado { font-size: 13px; color: var(--suave); }
 .t-slots { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.15fr); gap: 8px; }
@@ -142,13 +155,16 @@ input { font: inherit; }
 .slot input::placeholder { color: #3d4552; }
 .registrar { background: var(--verde); color: #04130b; border: 0; border-radius: 12px; font-size: 17px; font-weight: 900; letter-spacing: .5px; min-height: 50px; box-shadow: 0 3px 0 var(--verde-osc); padding: 0 6px; }
 .registrar:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--verde-osc); }
+.t-imprimir { align-self: center; background: var(--panel-2); border: 1px solid var(--borde); border-radius: 10px; padding: 4px 10px; font-size: 15px; font-weight: 800; color: var(--texto); white-space: nowrap; }
+.t-imprimir:active { transform: scale(.96); }
+.t-cliente { color: var(--texto); font-weight: 700; }
 .tarjeta.detenida { animation: parpadeo 1.1s ease-in-out infinite; border-color: var(--amarillo); }
 .tarjeta.detenida .t-contador { color: var(--amarillo); }
 .tarjeta.detenida .t-estado { color: var(--amarillo); font-weight: 700; }
 @keyframes parpadeo { 50% { background: #2d2610; box-shadow: 0 0 0 4px rgba(255,193,69,.45); } }
 
 /* ---- Últimos registrados ---- */
-.historial { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 8px 12px; overflow: auto; max-height: 24vh; }
+.historial { background: var(--panel); border: 1px solid var(--borde); border-radius: var(--radio); padding: 8px 12px; overflow: auto; max-height: 17vh; }
 .historial-titulo { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--suave); letter-spacing: 1px; font-weight: 600; margin-bottom: 4px; }
 .historial table { width: 100%; border-collapse: collapse; font-size: clamp(13px, 1.9vh, 16px); font-variant-numeric: tabular-nums; }
 .historial th { text-align: left; font-weight: 600; color: var(--suave); font-size: 12px; padding: 3px 6px; border-bottom: 1px solid var(--borde); }
@@ -169,6 +185,36 @@ input { font: inherit; }
 .modal .cuerpo .t-slots { margin-top: 10px; }
 .modal-botones { display: flex; gap: 10px; }
 .modal-botones .guardar { flex: 1; }
+
+/* ---- Impresora y ventana de etiqueta ---- */
+.estado.impresora::before { background: var(--suave); }
+.estado.impresora.lista::before { background: var(--verde); }
+.estado.impresora.conectando::before { background: var(--amarillo); }
+.estado.impresora.falla::before { background: var(--rojo); }
+.estado.impresora { cursor: pointer; }
+.modal .caja.etq { border-color: var(--acento); width: min(760px, 100%); max-height: calc(100dvh - 24px); overflow: auto; gap: 12px; }
+.etq-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.etq-cab h2 { flex: 1; font-size: 22px; }
+.etq select, .etq-config select { background: var(--fondo); color: var(--texto); border: 2px solid var(--borde); border-radius: 10px; padding: 6px 10px; font: inherit; font-size: 15px; max-width: 100%; }
+.etq-vista { background: #fff; border-radius: 10px; padding: 6px; }
+.etq-vista canvas { display: block; width: 100%; height: auto; aspect-ratio: 2 / 1; }
+.etq-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+.etq-campos .slot input { font-size: 20px; text-transform: uppercase; }
+.etq-campos .slot.auto span::after { content: " · auto"; color: var(--verde); }
+.etq-pie { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+.copias { display: flex; align-items: stretch; background: var(--fondo); border: 2px solid var(--borde); border-radius: 12px; overflow: hidden; }
+.copias button { background: none; border: 0; width: 52px; font-size: 26px; font-weight: 900; }
+.copias button:active { background: var(--panel-2); }
+.copias input { width: 74px; background: transparent; border: 0; outline: 0; color: var(--texto); font-size: 26px; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+.copias-etq { display: grid; align-content: center; font-size: 11px; letter-spacing: 1.2px; color: var(--suave); font-weight: 700; padding: 0 2px; }
+.etq-pie .guardar { flex: 1; min-width: 200px; }
+.etq-pie .guardar:disabled { filter: grayscale(.6) brightness(.7); }
+.etq-estado { font-size: 14px; color: var(--suave); }
+.etq-estado.mal { color: var(--rojo); }
+.etq-config { display: grid; gap: 10px; background: var(--fondo); border: 1px solid var(--borde); border-radius: 12px; padding: 12px; }
+.etq-config label { display: grid; gap: 4px; font-size: 12px; letter-spacing: 1px; color: var(--suave); font-weight: 700; }
+.etq-config .fila { display: flex; gap: 8px; align-items: center; }
+.etq-config[hidden] { display: none; }
 
 /* ---- Aviso (toast) ---- */
 .aviso {
@@ -191,7 +237,8 @@ input { font: inherit; }
     body { overflow: auto; }
     .app { height: auto; min-height: 100dvh; grid-template-rows: none; }
     .campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    #campo-codigo, #campo-medida { grid-column: span 2; }
+    #campo-codigo, #campo-medida, #campo-cliente { grid-column: span 2; }
+    .btn-chico .txt-etq { display: none; }
     .campo input { font-size: clamp(24px, 4.4vh, 40px); }
     .col-hora { display: none; }
     .barra { gap: 6px; }
@@ -208,7 +255,9 @@ input { font: inherit; }
         <h1>Producción<span class="largo"> · Indupak</span></h1>
         <span class="reloj" id="reloj">--:--</span>
         <span class="estado" id="estado" title="Envío al sistema">Conectando…</span>
+        <button class="estado impresora" id="estado-impresora" type="button" title="Impresora de etiquetas (tocá para configurarla)">Impresora…</button>
         <span class="espacio"></span>
+        <button class="btn-chico" id="btn-etiqueta-suelta" type="button" title="Imprimir una etiqueta sin trabajo abierto">🏷<span class="txt-etq"> Etiqueta suelta</span></button>
         <span class="quien" id="quien"></span>
         <button class="btn-chico" id="btn-salir" type="button" title="Cerrar sesión en esta PC">⎋<span class="txt"> Salir</span></button>
     </header>
@@ -237,10 +286,17 @@ input { font: inherit; }
                 <span class="por">×</span>
                 <div class="parte"><small>LARGO</small><input id="largo" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="next"></div>
                 <span class="por">×</span>
-                <div class="parte"><small>ESPESOR</small><input id="espesor" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="go"></div>
+                <div class="parte"><small>ESPESOR</small><input id="espesor" inputmode="decimal" maxlength="8" autocomplete="off" placeholder="0" enterkeyhint="next"></div>
             </div>
         </div>
+        <div class="campo chico" id="campo-cliente">
+            <label for="cliente">CLIENTE</label>
+            <input id="cliente" list="dl-clientes" maxlength="60" autocomplete="off" placeholder="Nombre del cliente" enterkeyhint="next">
+        </div>
+        <!-- Los demás campos de la etiqueta (según el diseño hecho en el sistema) -->
+        <div id="campos-etiqueta" style="display:contents"></div>
     </section>
+    <datalist id="dl-clientes"></datalist>
 
     <div class="acciones">
         <button class="guardar" id="btn-iniciar" type="button">▶ INICIAR TRABAJO</button>
@@ -270,9 +326,46 @@ input { font: inherit; }
         </div>
     </div>
 </div>
+<!-- Imprimir etiquetas -->
+<div class="modal" id="modal-etq" hidden role="dialog" aria-modal="true" aria-labelledby="etq-titulo">
+    <div class="caja etq">
+        <div class="etq-cab">
+            <h2 id="etq-titulo">Imprimir etiqueta</h2>
+            <select id="etq-plantilla" title="Plantilla"></select>
+            <button class="btn-chico" id="etq-btn-config" type="button" title="Impresora de esta PC">⚙ Impresora</button>
+        </div>
+        <div class="etq-config" id="etq-config" hidden>
+            <label>IMPRESORA
+                <span class="fila"><select id="etq-impresora" style="flex:1"></select><button class="btn-chico" id="etq-detectar" type="button">↻ Buscar</button></span>
+            </label>
+            <label>MÉTODO DE IMPRESIÓN
+                <select id="etq-modo">
+                    <option value="tspl">TSPL nativo (rápido)</option>
+                    <option value="pixel">Imagen (igual a la vista previa)</option>
+                </select>
+            </label>
+            <label>AJUSTE VERTICAL
+                <span class="fila"><button class="btn-chico" id="etq-calib-menos" type="button">− subir</button><b id="etq-calib">0 mm</b><button class="btn-chico" id="etq-calib-mas" type="button">+ bajar</button></span>
+            </label>
+        </div>
+        <div class="etq-vista"><canvas id="etq-canvas" width="512" height="256"></canvas></div>
+        <div class="etq-campos" id="etq-campos"></div>
+        <div class="etq-pie">
+            <div class="copias" role="group" aria-label="Cantidad de copias">
+                <button type="button" id="etq-menos" aria-label="Una menos">−</button>
+                <span class="copias-etq">COPIAS<input id="etq-copias" inputmode="numeric" maxlength="3" value="1" aria-label="Copias"></span>
+                <button type="button" id="etq-mas" aria-label="Una más">+</button>
+            </div>
+            <button class="cancelar" id="etq-cerrar" type="button">Cerrar</button>
+            <button class="guardar" id="etq-imprimir" type="button">🖨 IMPRIMIR</button>
+        </div>
+        <div class="etq-estado" id="etq-estado"></div>
+    </div>
+</div>
 <div class="aviso" id="aviso" role="status" aria-live="polite"><span id="aviso-texto"></span></div>
 <div class="cargando" id="cargando">Conectando con el sistema…</div>
 
+<script src="js/qz-tray.js"></script>
 <script type="module">
 // =====================================================================================
 // Carga de producción · Indupak
@@ -285,6 +378,9 @@ input { font: inherit; }
 // Colecciones: "produccionEnCurso" (trabajos abiertos o detenidos) y "produccion" (trabajos cerrados,
 // con inicio y fin). Un trabajo recién abierto se puede anular durante 1 minuto; uno recién
 // registrado se puede corregir (scrap y unidades) durante 1 minuto. Después queda bloqueado.
+// ETIQUETAS: al abrir se carga también el CLIENTE y los campos de la etiqueta (según el diseño hecho
+// en el sistema → Producción → Diseño de etiquetas). Cada tarjeta tiene "🏷 Imprimir" (1 copia o las que
+// se elijan). Se imprime en silencio con QZ Tray; la firma la da el servidor de etiquetas de esta PC.
 // =====================================================================================
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js';
 import { getAuth, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js';
@@ -310,6 +406,14 @@ const colProduccion = collection(db, `${RAIZ}/produccion`);
 const colEnCurso = collection(db, `${RAIZ}/produccionEnCurso`);
 const colMedidas = collection(db, `${RAIZ}/produccionMedidas`);
 const docConfig = doc(db, `${RAIZ}/configuracion`, 'produccion');
+const docEtiquetas = doc(db, `${RAIZ}/configuracion`, 'etiquetas');
+
+// Motor de etiquetas: se carga aparte, así la carga de producción funciona aunque falle (por ejemplo, sin conexión).
+let E = null, C = null;   // js/etiquetas-motor.js y js/etiquetas-campos.js
+const motorListo = Promise.all([import('./js/etiquetas-motor.js'), import('./js/etiquetas-campos.js')])
+    .then(([motor, campos]) => { E = motor; C = campos; return true; })
+    .catch(error => { console.error('No se pudo cargar el motor de etiquetas:', error); return false; });
+let etq = { perfiles: null, planta: null };   // diseño de etiquetas del sistema
 
 // Operarios y máquinas: SOLO los que habilita el administrador en el panel Producción → "Operarios y máquinas"
 // (los operarios salen de Personal: { id, nombre }). Sin nada habilitado no se puede abrir ningún trabajo.
@@ -417,6 +521,16 @@ function escucharBase() {
         pintarSelectores();
         pintarTrabajos();
     }, error => console.error('No se pudieron leer las listas de producción:', error));
+    // Diseño de las etiquetas (lo arma el administrador en el sistema).
+    onSnapshot(docEtiquetas, async snap => {
+        if (!(await motorListo)) return;
+        const d = snap.exists() ? snap.data() : null;
+        const perfiles = d?.perfiles && Object.keys(d.perfiles).length ? d.perfiles : structuredClone(E.PERFILES_POR_DEFECTO);
+        for (const p of Object.values(perfiles)) E.normalizarPlantilla(p.tpl);
+        etq = { perfiles, planta: d?.activo && perfiles[d.activo] ? d.activo : Object.keys(perfiles)[0] };
+        pintarCamposEtiqueta();
+        if (!$('modal-etq').hidden) pintarPlantillas();
+    }, error => console.error('No se pudo leer el diseño de etiquetas:', error));
     onSnapshot(colMedidas, snap => {
         const nuevas = {};
         snap.forEach(d => { const m = medidaDeDatos(d.data()); if (m) nuevas[d.id] = m; });
@@ -429,6 +543,7 @@ function escucharBase() {
             return { ...t, id: d.id, inicioMs: msDe(t.inicio) ?? Date.now(), detenidoMs: msDe(t.detenidoEn), pendiente: d.metadata.hasPendingWrites };
         });
         pintarTrabajos();
+        pintarListaClientes();
     }, error => {
         console.error('No se pudieron leer los trabajos abiertos:', error);
         $('trabajos').innerHTML = '<div class="vacio-trabajos">No se pueden mostrar los trabajos abiertos. Revisá la conexión o avisá en la oficina.</div>';
@@ -482,12 +597,13 @@ function fijarMedidaRecordada(valor) {
 const limpiarMedida = () => partesMedida.forEach(input => { input.value = ''; });
 function alCompletarCodigo() {
     const recordada = medidas[$codigo.value];
+    completarEtiquetaRecordada($codigo.value);
     if (recordada) {
         $ancho.value = aTexto(recordada.ancho);
         $largo.value = aTexto(recordada.largo);
         $espesor.value = aTexto(recordada.espesor);
         fijarMedidaRecordada(true);
-        $codigo.blur();
+        if (!$cliente.value) $cliente.focus(); else $codigo.blur();
     } else {
         limpiarMedida();
         fijarMedidaRecordada(false);
@@ -522,12 +638,81 @@ function alEnter(input, accion) {
 }
 alEnter($codigo, () => {
     if ($codigo.value.length !== 4) return marcarError('campo-codigo', $codigo);
-    if (medidaRecordada) iniciarTrabajo(); else alCompletarCodigo();
+    if (medidaRecordada) siguienteDeEtiqueta(null); else alCompletarCodigo();
 });
 const parteValida = input => { const n = leerNumero(input.value); return Number.isFinite(n) && n > 0; };
 alEnter($ancho, () => { parteValida($ancho) ? $largo.focus() : marcarError('campo-medida', $ancho); });
 alEnter($largo, () => { parteValida($largo) ? $espesor.focus() : marcarError('campo-medida', $largo); });
-alEnter($espesor, () => { parteValida($espesor) ? iniciarTrabajo() : marcarError('campo-medida', $espesor); });
+alEnter($espesor, () => { parteValida($espesor) ? siguienteDeEtiqueta(null) : marcarError('campo-medida', $espesor); });
+
+// ---------- Cliente y campos de la etiqueta ----------
+const $cliente = $('cliente');
+const limpiarTexto = t => String(t ?? '').replace(/[×✕✖]/g, 'x').replace(/\s+/g, ' ').trim().toUpperCase();
+const perfilesEtq = () => etq.perfiles || (E ? E.PERFILES_POR_DEFECTO : {});
+const plantillaPlanta = () => { const p = perfilesEtq(); return (p[etq.planta] || Object.values(p)[0])?.tpl || {}; };
+// Campos que escribe el operario (los que no se completan solos): se piden al abrir el trabajo.
+function camposAMano(tpl) {
+    if (!E || !C) return [];
+    return E.camposEditables(tpl).filter(({ clave, el }) => !C.origenDeCampo(clave, el));
+}
+function pintarCamposEtiqueta() {
+    const cont = $('campos-etiqueta');
+    const anteriores = Object.fromEntries([...cont.querySelectorAll('input[data-etq]')].map(i => [i.dataset.etq, i.value]));
+    cont.innerHTML = camposAMano(plantillaPlanta()).map(({ clave, el }) => `
+        <div class="campo chico" data-campo-etq="${escapar(clave)}">
+            <label>${escapar(String(el.label || clave).toUpperCase())} <span class="opcional">ETIQUETA</span></label>
+            <input data-etq="${escapar(clave)}" maxlength="60" autocomplete="off" enterkeyhint="next"
+                ${el.isNumeric || clave === 'unidades' ? 'inputmode="numeric"' : ''}
+                placeholder="${escapar(String(el.placeholder || '').replace(/^ej\.\s*/i, '').replace(/^INGRESAR\s+/i, ''))}"
+                value="${escapar(anteriores[clave] ?? '')}">
+        </div>`).join('');
+}
+function inputsEtiqueta() { return [...$('campos-etiqueta').querySelectorAll('input[data-etq]')]; }
+// Enter: pasa al siguiente campo vacío de la etiqueta y, si no hay, inicia el trabajo.
+function siguienteDeEtiqueta(actual) {
+    const orden = [$cliente, ...inputsEtiqueta()];
+    const desde = actual ? orden.indexOf(actual) + 1 : 0;
+    const vacio = orden.slice(desde).find(i => !i.value.trim());
+    if (vacio) vacio.focus(); else iniciarTrabajo();
+}
+$cliente.addEventListener('input', () => quitarError('campo-cliente'));
+alEnter($cliente, () => { $cliente.value.trim() ? siguienteDeEtiqueta($cliente) : marcarError('campo-cliente', $cliente); });
+$('campos-etiqueta').addEventListener('keydown', e => {
+    const input = e.target.closest('input[data-etq]');
+    if (!input || e.key !== 'Enter' || e.isComposing) return;
+    e.preventDefault();
+    siguienteDeEtiqueta(input);
+});
+$('campos-etiqueta').addEventListener('input', e => {
+    const input = e.target.closest('input[data-etq]');
+    if (input) input.closest('.campo').classList.remove('invalido');
+});
+// En esta PC se recuerda el cliente y los campos de la etiqueta de cada código (y la lista de clientes).
+const MEMORIA_ETQ = 'prodEtiquetaPorCodigo', MEMORIA_CLIENTES = 'prodClientes';
+const leerMemoria = (clave, porDefecto) => { try { return JSON.parse(localStorage.getItem(clave)) ?? porDefecto; } catch { return porDefecto; } };
+function recordarEtiqueta(codigo, cliente, valores) {
+    const memoria = leerMemoria(MEMORIA_ETQ, {});
+    memoria[codigo] = { cliente, valores };
+    const codigos = Object.keys(memoria);
+    if (codigos.length > 400) delete memoria[codigos[0]];
+    const clientes = leerMemoria(MEMORIA_CLIENTES, []).filter(c => c !== cliente);
+    clientes.unshift(cliente);
+    try {
+        localStorage.setItem(MEMORIA_ETQ, JSON.stringify(memoria));
+        localStorage.setItem(MEMORIA_CLIENTES, JSON.stringify(clientes.slice(0, 80)));
+    } catch { /* sin espacio */ }
+    pintarListaClientes();
+}
+function completarEtiquetaRecordada(codigo) {
+    const m = leerMemoria(MEMORIA_ETQ, {})[codigo];
+    if (!m) return;
+    if (!$cliente.value && m.cliente) $cliente.value = m.cliente;
+    for (const input of inputsEtiqueta()) if (!input.value && m.valores?.[input.dataset.etq]) input.value = m.valores[input.dataset.etq];
+}
+function pintarListaClientes() {
+    const nombres = new Set([...leerMemoria(MEMORIA_CLIENTES, []), ...enCurso.map(t => t.cliente).filter(Boolean)]);
+    $('dl-clientes').innerHTML = [...nombres].map(n => `<option value="${escapar(n)}">`).join('');
+}
 
 function sacudir(el) { el.classList.remove('invalido'); void el.offsetWidth; el.classList.add('invalido'); }
 function marcarError(idCampo, input) { sacudir($(idCampo)); input?.focus(); }
@@ -549,12 +734,22 @@ function leerApertura() {
         mostrarAviso(`Falta o está mal el ${parteMal.id} de la medida.`, true);
         return null;
     }
+    const cliente = limpiarTexto($cliente.value).slice(0, 60);
+    if (!cliente) { marcarError('campo-cliente', $cliente); mostrarAviso('Escribí el cliente.', true); return null; }
+    // Los demás campos de la etiqueta no son obligatorios para abrir (se pueden completar al imprimir).
+    const etiqueta = {};
+    for (const input of inputsEtiqueta().slice(0, 20)) {
+        const v = limpiarTexto(input.value).slice(0, 60);
+        if (v) etiqueta[input.dataset.etq] = v;
+    }
     return {
         operario: operario.nombre,
         ...(operario.id ? { operarioId: operario.id } : {}),
         maquina, codigo,
         medida: textoMedida(medida),
         ...medida,
+        cliente,
+        ...(Object.keys(etiqueta).length ? { etiqueta } : {}),
     };
 }
 
@@ -601,6 +796,7 @@ function abrir(campos, aDetener) {
         enviar(updateDoc(doc(colEnCurso, t.id), { estado: 'detenido', detenidoEn: serverTimestamp(), detenidoPor: campos.operario }), null);
     }
     recordarMedida(campos);
+    recordarEtiqueta(campos.codigo, campos.cliente, campos.etiqueta || {});
     limpiarApertura();
     const detenidos = aDetener.length ? ` · se detuvo el de ${[...new Set(aDetener.map(t => t.operario))].join(', ')}` : '';
     mostrarAviso(`▶ Trabajo iniciado: ${campos.operario} · ${campos.maquina} · Cód ${campos.codigo}${detenidos}`);
@@ -610,6 +806,7 @@ function abrir(campos, aDetener) {
 function limpiarApertura() {
     indiceOperario = -1; indiceMaquina = -1;
     $codigo.value = ''; limpiarMedida(); fijarMedidaRecordada(false);
+    $cliente.value = ''; inputsEtiqueta().forEach(input => { input.value = ''; });
     pintarSelectores();
     document.activeElement?.blur?.();
 }
@@ -631,9 +828,9 @@ function crearTarjeta(id) {
     el.className = 'tarjeta';
     el.dataset.id = id;
     el.innerHTML = `
-        <div class="t-cab"><span class="t-maquina"></span><span class="t-operario"></span><button class="t-anular" type="button" hidden></button></div>
+        <div class="t-cab"><span class="t-maquina"></span><span class="t-operario"></span><button class="t-anular" type="button" hidden></button><button class="t-imprimir" type="button" title="Elegir cuántas copias o cambiar datos de la etiqueta">🏷 Copias…</button></div>
         <div class="t-info"></div>
-        <div class="t-reloj"><span class="t-contador">00:00:00</span><span class="t-estado"></span></div>
+        <div class="t-reloj"><span class="t-contador">00:00:00</span><span class="t-estado"></span><button class="t-imprimir1" type="button" title="Imprimir 1 etiqueta de este trabajo">🏷 IMPRIMIR 1</button></div>
         <div class="t-slots">
             <label class="slot"><span>SCRAP (kg)</span><input data-campo="scrap" inputmode="decimal" maxlength="9" autocomplete="off" placeholder="0" enterkeyhint="next"></label>
             <label class="slot"><span>UNIDADES</span><input data-campo="unidades" inputmode="numeric" maxlength="10" autocomplete="off" placeholder="0" enterkeyhint="done"></label>
@@ -660,10 +857,12 @@ function pintarTrabajos() {
         el.querySelector('.t-maquina').textContent = t.maquina;
         el.querySelector('.t-operario').textContent = t.operario;
         const m = medidaDeDatos(t);
-        el.querySelector('.t-info').innerHTML = `Cód <b>${escapar(t.codigo)}</b> · ${m ? mostrarMedida(m) : escapar(t.medida)} · desde las <b>${horaDe(t.inicioMs)}</b>`;
-        el.querySelector('.t-estado').textContent = t.estado === 'detenido'
-            ? `DETENIDO${t.detenidoMs ? ` a las ${horaDe(t.detenidoMs)}` : ''}${t.detenidoPor ? ` (abrió ${t.detenidoPor})` : ''} · cargá scrap y unidades para cerrarlo`
+        el.querySelector('.t-info').innerHTML = `${t.cliente ? `<span class="t-cliente">${escapar(t.cliente)}</span> · ` : ''}Cód <b>${escapar(t.codigo)}</b> · ${m ? mostrarMedida(m) : escapar(t.medida)} · desde las <b>${horaDe(t.inicioMs)}</b>`;
+        const $estado = el.querySelector('.t-estado');
+        $estado.textContent = t.estado === 'detenido'
+            ? `DETENIDO${t.detenidoMs ? ` ${horaDe(t.detenidoMs)}` : ''} · cargá scrap y unidades`
             : (t.pendiente ? 'enviando…' : 'en marcha');
+        $estado.title = t.estado === 'detenido' && t.detenidoPor ? `Se detuvo cuando ${t.detenidoPor} abrió otro trabajo en esta máquina` : '';
     }
     if (!lista.length) cont.innerHTML = '<div class="vacio-trabajos">No hay trabajos abiertos. Elegí operario, máquina y código y tocá <b>INICIAR TRABAJO</b>.</div>';
     actualizarContadores();
@@ -713,6 +912,8 @@ function registrar(id) {
         fecha: t.fecha, fechaISO: t.fechaISO, hora: t.hora,
         operario: t.operario, ...(t.operarioId ? { operarioId: t.operarioId } : {}),
         maquina: t.maquina, codigo: t.codigo, medida: t.medida, ancho: t.ancho, largo: t.largo, espesor: t.espesor,
+        ...('cliente' in t ? { cliente: t.cliente } : {}),
+        ...('etiqueta' in t ? { etiqueta: t.etiqueta } : {}),
         inicio: t.inicio,
         fin: t.estado === 'detenido' ? t.detenidoEn : serverTimestamp(),
         ...cierre,
@@ -754,6 +955,8 @@ $('trabajos').addEventListener('click', e => {
     if (!tarjeta) return;
     if (e.target.closest('.registrar')) registrar(tarjeta.dataset.id);
     else if (e.target.closest('.t-anular')) anular(tarjeta.dataset.id);
+    else if (e.target.closest('.t-imprimir1')) imprimirUna(tarjeta.dataset.id, e.target.closest('.t-imprimir1'));
+    else if (e.target.closest('.t-imprimir')) abrirEtiqueta(enCurso.find(t => t.id === tarjeta.dataset.id) || null);
 });
 $('trabajos').addEventListener('input', e => {
     const input = e.target.closest('input[data-campo]');
@@ -840,6 +1043,241 @@ $('modal-cuerpo').addEventListener('input', e => {
     const limpio = input.dataset.campo === 'scrap' ? input.value.replace(/[^\d.,]/g, '') : input.value.replace(/\D/g, '');
     if (limpio !== input.value) input.value = limpio;
 });
+
+// ---------- Etiquetas: imprimir desde la tarjeta (1 copia o las que se elijan) ----------
+// Ajustes de la impresora: propios de cada PC.
+const impresion = {
+    impresora: localStorage.getItem('etqImpresora') || '',
+    modo: localStorage.getItem('etqModo') || 'tspl',
+    calibYMm: Number(localStorage.getItem('etqCalibY')) || 0,
+};
+const guardarImpresion = () => {
+    localStorage.setItem('etqImpresora', impresion.impresora);
+    localStorage.setItem('etqModo', impresion.modo);
+    localStorage.setItem('etqCalibY', String(impresion.calibYMm));
+};
+let impresora = null;
+const TEXTO_IMPRESORA = { lista: 'Impresora lista', conectando: 'Impresora…', 'sin-qz': 'Impresora: sin QZ Tray', 'sin-firma': 'Impresora: falta servidor', error: 'Impresora: error' };
+function pintarImpresora(estado, detalle) {
+    const el = $('estado-impresora');
+    el.textContent = TEXTO_IMPRESORA[estado] || 'Impresora';
+    el.className = 'estado impresora ' + (estado === 'lista' ? 'lista' : estado === 'conectando' ? 'conectando' : 'falla');
+    el.title = detalle || 'Impresora de etiquetas de esta PC';
+    if (!$('modal-etq').hidden) pintarEstadoEtq();
+}
+motorListo.then(ok => {
+    if (!ok) { pintarImpresora('error', 'No se pudo cargar el motor de etiquetas.'); return; }
+    if (!etq.perfiles) pintarCamposEtiqueta();
+    impresora = E.crearImpresora({ alCambiarEstado: pintarImpresora });
+    impresora.conectar();
+    // Si QZ Tray o el servidor de etiquetas se abren después, se conecta solo.
+    setInterval(() => { if (impresora.estado !== 'lista' && $('modal-etq').hidden) impresora.conectar(); }, 60 * 1000);
+});
+$('estado-impresora').addEventListener('click', async () => {
+    if (!impresora) return mostrarAviso('El motor de etiquetas no está disponible.', true);
+    const ok = await impresora.conectar();
+    mostrarAviso(ok ? '✓ La impresora de etiquetas está lista.' : impresora.detalle, !ok);
+});
+
+// Valores de la etiqueta de un trabajo: los que se completan solos + los que cargó el operario
+// (+ los que se cambiaron al imprimir desde esta PC).
+const AJUSTES_ETQ = 'prodEtiquetaAjustes';
+function valoresDeTrabajo(tpl, t) {
+    const ajustes = t ? (leerMemoria(AJUSTES_ETQ, {})[t.id] || {}) : {};
+    const v = {};
+    for (const { clave, el } of E.camposEditables(tpl)) {
+        const origen = C.origenDeCampo(clave, el);
+        if (ajustes[clave] !== undefined) v[clave] = ajustes[clave];
+        else if (origen) v[clave] = t ? origen.desde(t) : (origen.clave === 'fecha' ? origen.desde() : '');
+        else v[clave] = t?.etiqueta?.[clave] ?? '';
+    }
+    return v;
+}
+function guardarAjustes(t, valores) {
+    if (!t) return;
+    const todos = leerMemoria(AJUSTES_ETQ, {});
+    // Solo se guardan los de trabajos que siguen abiertos.
+    for (const id of Object.keys(todos)) if (!enCurso.some(x => x.id === id)) delete todos[id];
+    todos[t.id] = valores;
+    try { localStorage.setItem(AJUSTES_ETQ, JSON.stringify(todos)); } catch { /* sin espacio */ }
+}
+const faltantes = (tpl, valores) => E.camposEditables(tpl).filter(({ clave }) => !String(valores[clave] ?? '').trim());
+
+let modalEtq = null;   // { trabajo, plantillaId, valores }
+async function abrirEtiqueta(trabajo) {
+    if (!(await motorListo)) return mostrarAviso('No se pudo cargar el motor de etiquetas. Revisá la conexión.', true);
+    const plantillaId = perfilesEtq()[etq.planta] ? etq.planta : Object.keys(perfilesEtq())[0];
+    modalEtq = { trabajo, plantillaId, valores: valoresDeTrabajo(perfilesEtq()[plantillaId].tpl, trabajo) };
+    $('etq-titulo').textContent = trabajo ? `Etiqueta · ${trabajo.maquina} · Cód ${trabajo.codigo}` : 'Etiqueta suelta';
+    $('etq-copias').value = '1';
+    $('etq-config').hidden = true;
+    pintarPlantillas();
+    $('modal-etq').hidden = false;
+    const vacio = $('etq-campos').querySelector('input:placeholder-shown');
+    (vacio || $('etq-imprimir')).focus();
+    impresora?.conectar();
+}
+$('btn-etiqueta-suelta').addEventListener('click', () => abrirEtiqueta(null));
+function plantillaModal() { return perfilesEtq()[modalEtq.plantillaId]?.tpl || plantillaPlanta(); }
+function pintarPlantillas() {
+    if (!modalEtq) return;
+    if (!perfilesEtq()[modalEtq.plantillaId]) modalEtq.plantillaId = etq.planta;
+    $('etq-plantilla').innerHTML = Object.entries(perfilesEtq()).map(([id, p]) =>
+        `<option value="${escapar(id)}" ${id === modalEtq.plantillaId ? 'selected' : ''}>${escapar(p.name)}</option>`).join('');
+    pintarCamposModal();
+}
+$('etq-plantilla').addEventListener('change', e => {
+    modalEtq.plantillaId = e.target.value;
+    // Lo ya escrito se mantiene; lo que falte se completa con los datos del trabajo.
+    const nuevos = valoresDeTrabajo(plantillaModal(), modalEtq.trabajo);
+    for (const k of Object.keys(nuevos)) if (modalEtq.valores[k]) nuevos[k] = modalEtq.valores[k];
+    modalEtq.valores = nuevos;
+    pintarCamposModal();
+});
+function pintarCamposModal() {
+    const tpl = plantillaModal();
+    $('etq-campos').innerHTML = E.camposEditables(tpl).map(({ clave, el }) => {
+        const auto = C.origenDeCampo(clave, el) && C.origenDeCampo(clave, el).clave !== 'cliente';
+        return `<label class="slot${auto ? ' auto' : ''}"><span>${escapar(String(el.label || clave).toUpperCase())}</span>
+            <input data-etq-modal="${escapar(clave)}" maxlength="60" autocomplete="off" ${el.isNumeric || clave === 'unidades' ? 'inputmode="numeric"' : ''}
+                ${clave === 'cliente' || (C.origenDeCampo(clave, el)?.clave === 'cliente') ? 'list="dl-clientes"' : ''}
+                placeholder="${escapar(String(el.placeholder || '').replace(/^ej\.\s*/i, '').replace(/^INGRESAR\s+/i, ''))}"
+                value="${escapar(modalEtq.valores[clave] ?? '')}"></label>`;
+    }).join('');
+    dibujarVista();
+    pintarEstadoEtq();
+}
+function dibujarVista() {
+    const tpl = plantillaModal();
+    E.dibujarEtiqueta($('etq-canvas'), tpl, E.valoresParaImprimir(tpl, modalEtq.valores));
+}
+function pintarEstadoEtq() {
+    const el = $('etq-estado');
+    if (!impresora) { el.textContent = ''; return; }
+    const lista = impresora.estado === 'lista';
+    el.className = 'etq-estado' + (lista || impresora.estado === 'conectando' ? '' : ' mal');
+    el.textContent = lista ? `Impresora: ${impresion.impresora || E.IMPRESORA_POR_DEFECTO} · ${impresion.modo === 'tspl' ? 'TSPL' : 'imagen'}`
+        : impresora.estado === 'conectando' ? 'Conectando con la impresora…' : (impresora.detalle || 'La impresora no está lista.');
+}
+$('etq-campos').addEventListener('input', e => {
+    const input = e.target.closest('input[data-etq-modal]');
+    if (!input) return;
+    input.closest('.slot').classList.remove('invalido');
+    modalEtq.valores[input.dataset.etqModal] = limpiarTexto(input.value).slice(0, 60);
+    dibujarVista();
+});
+$('etq-campos').addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || !e.target.matches('input')) return;
+    e.preventDefault();
+    const inputs = [...$('etq-campos').querySelectorAll('input')];
+    const siguiente = inputs.slice(inputs.indexOf(e.target) + 1).find(i => !i.value.trim());
+    if (siguiente) siguiente.focus(); else imprimirModal();
+});
+const leerCopias = () => Math.max(1, Math.min(500, parseInt($('etq-copias').value, 10) || 1));
+$('etq-menos').addEventListener('click', () => { $('etq-copias').value = Math.max(1, leerCopias() - 1); });
+$('etq-mas').addEventListener('click', () => { $('etq-copias').value = Math.min(500, leerCopias() + 1); });
+$('etq-copias').addEventListener('input', () => { $('etq-copias').value = $('etq-copias').value.replace(/\D/g, '').slice(0, 3); });
+$('etq-copias').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); imprimirModal(); } });
+$('etq-cerrar').addEventListener('click', cerrarEtiqueta);
+$('modal-etq').addEventListener('click', e => { if (e.target === $('modal-etq')) cerrarEtiqueta(); });
+$('modal-etq').addEventListener('keydown', e => { if (e.key === 'Escape') cerrarEtiqueta(); });
+function cerrarEtiqueta() { $('modal-etq').hidden = true; modalEtq = null; }
+
+let imprimiendo = false;
+async function imprimirModal() {
+    if (!modalEtq || imprimiendo) return;
+    const tpl = plantillaModal();
+    const falta = faltantes(tpl, modalEtq.valores);
+    if (falta.length) {
+        const input = $('etq-campos').querySelector(`[data-etq-modal="${CSS.escape(falta[0].clave)}"]`);
+        if (input) { sacudir(input.closest('.slot')); input.focus(); }
+        return mostrarAviso(`Falta completar: ${String(falta[0].el.label || falta[0].clave).toUpperCase()}`, true);
+    }
+    const copias = leerCopias();
+    guardarAjustes(modalEtq.trabajo, modalEtq.valores);
+    if (modalEtq.trabajo?.cliente || modalEtq.valores.cliente) {
+        const t = modalEtq.trabajo;
+        if (t) recordarEtiqueta(t.codigo, t.cliente || modalEtq.valores.cliente, { ...(t.etiqueta || {}), ...soloAMano(tpl, modalEtq.valores) });
+    }
+    imprimiendo = true;
+    const boton = $('etq-imprimir');
+    boton.disabled = true; boton.textContent = 'Imprimiendo…';
+    try {
+        const r = await impresora.imprimir({ tpl, valores: E.valoresParaImprimir(tpl, modalEtq.valores), copias, impresion });
+        mostrarAviso(`✓ ${r.copias} ${r.copias === 1 ? 'etiqueta enviada' : 'etiquetas enviadas'} a ${r.impresora}`);
+        cerrarEtiqueta();
+    } catch (error) {
+        console.error('No se pudo imprimir:', error);
+        mostrarAviso('No se pudo imprimir: ' + (error?.message || error), true);
+        pintarEstadoEtq();
+    } finally {
+        imprimiendo = false;
+        boton.disabled = false; boton.textContent = '🖨 IMPRIMIR';
+    }
+}
+// Botón grande de la tarjeta: 1 etiqueta al toque, con la plantilla de planta y los datos del trabajo.
+// Si falta algún dato de la etiqueta, abre la ventana para completarlo.
+const imprimiendoTarjeta = new Set();
+async function imprimirUna(id, boton) {
+    const t = enCurso.find(x => x.id === id);
+    if (!t || imprimiendoTarjeta.has(id)) return;
+    if (!(await motorListo) || !impresora) return mostrarAviso('No se pudo cargar el motor de etiquetas. Revisá la conexión.', true);
+    const tpl = plantillaPlanta();
+    const valores = valoresDeTrabajo(tpl, t);
+    const falta = faltantes(tpl, valores);
+    if (falta.length) {
+        await abrirEtiqueta(t);
+        return mostrarAviso(`Falta completar: ${String(falta[0].el.label || falta[0].clave).toUpperCase()}`, true);
+    }
+    vibrar();
+    imprimiendoTarjeta.add(id);
+    const texto = boton.textContent;
+    boton.disabled = true; boton.textContent = 'Imprimiendo…';
+    try {
+        const r = await impresora.imprimir({ tpl, valores: E.valoresParaImprimir(tpl, valores), copias: 1, impresion });
+        mostrarAviso(`✓ 1 etiqueta enviada a ${r.impresora} · ${t.maquina} · Cód ${t.codigo}`);
+    } catch (error) {
+        console.error('No se pudo imprimir:', error);
+        mostrarAviso('No se pudo imprimir: ' + (error?.message || error), true);
+    } finally {
+        imprimiendoTarjeta.delete(id);
+        boton.disabled = false; boton.textContent = texto;
+    }
+}
+const soloAMano = (tpl, valores) => Object.fromEntries(camposAMano(tpl).map(({ clave }) => [clave, valores[clave]]).filter(([, v]) => v));
+$('etq-imprimir').addEventListener('click', imprimirModal);
+
+// Configuración de la impresora de esta PC.
+$('etq-btn-config').addEventListener('click', async () => {
+    const panel = $('etq-config');
+    panel.hidden = !panel.hidden;
+    if (panel.hidden) return;
+    $('etq-modo').value = impresion.modo;
+    $('etq-calib').textContent = `${impresion.calibYMm >= 0 ? '+' : ''}${impresion.calibYMm} mm`;
+    await llenarImpresoras();
+});
+async function llenarImpresoras() {
+    const sel = $('etq-impresora');
+    const actual = impresion.impresora || E.IMPRESORA_POR_DEFECTO;
+    sel.innerHTML = `<option>${escapar(actual)}</option>`;
+    const lista = impresora ? await impresora.listarImpresoras().catch(() => []) : [];
+    if (lista.length) sel.innerHTML = lista.map(p => `<option ${p === actual ? 'selected' : ''}>${escapar(p)}</option>`).join('');
+    if (lista.length && !lista.includes(actual)) {
+        impresion.impresora = lista.find(p => /4barcode|2054|tsc|zebra|thermal|pos/i.test(p)) || lista[0];
+        sel.value = impresion.impresora; guardarImpresion();
+    }
+    pintarEstadoEtq();
+}
+$('etq-detectar').addEventListener('click', llenarImpresoras);
+$('etq-impresora').addEventListener('change', e => { impresion.impresora = e.target.value; guardarImpresion(); pintarEstadoEtq(); });
+$('etq-modo').addEventListener('change', e => { impresion.modo = e.target.value; guardarImpresion(); pintarEstadoEtq(); });
+function cambiarCalib(d) {
+    impresion.calibYMm = Math.max(-10, Math.min(10, impresion.calibYMm + d));
+    guardarImpresion();
+    $('etq-calib').textContent = `${impresion.calibYMm >= 0 ? '+' : ''}${impresion.calibYMm} mm`;
+}
+$('etq-calib-menos').addEventListener('click', () => cambiarCalib(-1));
+$('etq-calib-mas').addEventListener('click', () => cambiarCalib(1));
 
 // ---------- Estado del envío ----------
 function enviar(promesa, mensajeError) {

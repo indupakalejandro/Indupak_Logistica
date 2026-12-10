@@ -1087,13 +1087,12 @@
 
         <div class="prod-barra-vistas">
             <ul class="nav nav-pills prod-vistas" id="prod-vistas">
-                <li class="nav-item"><button type="button" class="nav-link active" data-vista="general"><i class="bi bi-speedometer2 me-1"></i>General</button></li>
-                <li class="nav-item"><button type="button" class="nav-link" data-vista="productos"><i class="bi bi-box-seam me-1"></i>Productos</button></li>
+                <li class="nav-item"><button type="button" class="nav-link active" data-vista="general"><i class="bi bi-speedometer2 me-1"></i>General y productos</button></li>
                 <li class="nav-item"><button type="button" class="nav-link" data-vista="trabajos"><i class="bi bi-list-check me-1"></i>Trabajos y rendimiento</button></li>
             </ul>
-            <!-- Los filtros quedan plegados detrás de este botón; el texto resume lo que está filtrado -->
+            <!-- Los filtros quedan plegados detrás de este botón (al pasar el mouse se ve lo filtrado) -->
             <button type="button" class="prod-btn-filtros" id="prod-btn-filtros" aria-expanded="false" aria-controls="prod-filtros" title="Mostrar u ocultar los filtros">
-                <i class="bi bi-funnel"></i><span id="prod-filtros-resumen">Filtros</span><i class="bi bi-chevron-down prod-btn-filtros-flecha"></i>
+                <i class="bi bi-funnel"></i><span>Filtros</span><span class="prod-filtros-punto" id="prod-filtros-punto" hidden></span>
             </button>
         </div>
 
@@ -1131,24 +1130,6 @@
 
         <div class="alert alert-warning py-2" id="prod-aviso-config" hidden></div>
 
-        <!-- ===== Vista Productos: cada código con sus estadísticas y su objetivo ===== -->
-        <div id="prod-vista-productos" hidden>
-            <!-- Ficha del producto: se elige con la lupa de arriba, con las flechas o tocando uno de la lista -->
-            <div id="prod-perfil"></div>
-            <div id="prod-productos-lista">
-                <div class="card prod-card-grupos prod-plegable" id="prod-productos-card">
-                    <!-- Plegada por defecto: se despliega tocando el encabezado -->
-                    <div class="card-header prod-grupos-cabecera prod-plegable-cabecera" id="prod-productos-desplegar" role="button" tabindex="0" aria-expanded="false" aria-controls="prod-productos-cuerpo">
-                        <i class="bi bi-chevron-right prod-plegable-flecha"></i>
-                        <b>Todos los productos</b> <span class="badge text-bg-secondary" id="prod-productos-cuenta"></span>
-                        <small class="text-muted prod-plegable-ayuda">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
-                        <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
-                    </div>
-                    <div class="table-responsive prod-grupos-scroll" id="prod-productos-cuerpo" hidden><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
-                </div>
-            </div>
-        </div>
-
         <!-- ===== Vista Trabajos: cada trabajo contra el objetivo de su producto ===== -->
         <div id="prod-vista-trabajos" hidden>
             <div class="prod-rend-resumen" id="prod-rend-resumen"></div>
@@ -1176,12 +1157,36 @@
             </div>
         </div>
 
-        <!-- ===== Vista General (la de siempre) ===== -->
+        <!-- ===== Vista General y productos: sin producto elegido se ve el general; con uno, su ficha ===== -->
         <div id="prod-vista-general">
+            <!-- Ficha del producto: se elige con la lupa de arriba, con las flechas o tocando uno de la lista -->
+            <div id="prod-perfil">
+                <div class="card hor-operario-card prod-ficha mb-3">
+                    <div class="card-body hor-operario-card-body prod-ficha-cuerpo">
+                        <div class="prod-bolsa" id="prod-bolsa" hidden>
+                            <div class="prod-bolsa-brillo"></div>
+                            <div class="prod-bolsa-lienzo" id="prod-bolsa-lienzo"></div>
+                        </div>
+                        <div class="prod-ficha-datos" id="prod-ficha-datos"></div>
+                    </div>
+                </div>
+                <div id="prod-ficha-extra" hidden>
+                    <div class="prod-fila-balanza mb-3">
+                        <div class="card prod-balanza" id="prod-ficha-balanza"></div>
+                        <div class="hor-kpis" id="prod-ficha-kpis"></div>
+                    </div>
+                    <div id="prod-ficha-historial"></div>
+                </div>
+            </div>
+
+            <div id="prod-general-contenido">
 
         <div class="prod-en-curso" id="prod-en-curso" hidden></div>
 
-        <div class="prod-kpis" id="prod-kpis"></div>
+        <div class="prod-fila-balanza">
+            <div class="card prod-balanza" id="prod-balanza"></div>
+            <div class="prod-kpis" id="prod-kpis"></div>
+        </div>
 
         <h6 class="prod-titulo-seccion">Por máquina</h6>
         <div class="prod-maquinas" id="prod-maquinas"></div>
@@ -1217,6 +1222,19 @@
             </div>
             <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-grupos"></table></div>
         </div>
+            </div><!-- /prod-general-contenido -->
+            <div id="prod-productos-lista">
+                <div class="card prod-card-grupos prod-plegable" id="prod-productos-card">
+                    <!-- Plegada por defecto: se despliega tocando el encabezado -->
+                    <div class="card-header prod-grupos-cabecera prod-plegable-cabecera" id="prod-productos-desplegar" role="button" tabindex="0" aria-expanded="false" aria-controls="prod-productos-cuerpo">
+                        <i class="bi bi-chevron-right prod-plegable-flecha"></i>
+                        <b>Todos los productos</b> <span class="badge text-bg-secondary" id="prod-productos-cuenta"></span>
+                        <small class="text-muted prod-plegable-ayuda">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
+                        <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
+                    </div>
+                    <div class="table-responsive prod-grupos-scroll" id="prod-productos-cuerpo" hidden><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
+                </div>
+            </div>
         </div><!-- /prod-vista-general -->
     </main>
 
@@ -1237,6 +1255,26 @@
                         <div class="col-4"><label class="form-label small mb-1">Espesor (mic)</label><input id="prod-producto-espesor" class="form-control" inputmode="decimal"></div>
                         <div class="col-12"><label class="form-label small mb-1">Objetivo por hora <small class="text-muted">(vacío = automático: el máximo que se cortó)</small></label>
                             <input id="prod-producto-objetivo" class="form-control" inputmode="numeric" placeholder="Automático"></div>
+                        <div class="col-6"><label class="form-label small mb-1">Tipo de bolsa <small class="text-muted">(para el dibujo 3D)</small></label>
+                            <select id="prod-producto-tipo" class="form-select">
+                                <option value="lisa">Lisa (boca abierta)</option>
+                                <option value="camiseta">Camiseta</option>
+                                <option value="manija">Con manija troquelada</option>
+                                <option value="basura">De residuos</option>
+                                <option value="lena">Para leña (malla)</option>
+                            </select></div>
+                        <div class="col-6"><label class="form-label small mb-1">Color</label>
+                            <select id="prod-producto-color" class="form-select">
+                                <option value="transparente">Transparente</option>
+                                <option value="natural">Natural (lechoso)</option>
+                                <option value="blanco">Blanco</option>
+                                <option value="negro">Negro</option>
+                                <option value="verde">Verde</option>
+                                <option value="azul">Azul</option>
+                                <option value="rojo">Rojo</option>
+                                <option value="amarillo">Amarillo</option>
+                                <option value="naranja">Naranja</option>
+                            </select></div>
                     </div>
                     <p class="small text-muted mt-2 mb-0">La web de carga completa sola la medida cuando el operario escribe este código.</p>
                 </div>

@@ -9,6 +9,7 @@
 import { state } from './state.js';
 import { getUserCollection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch } from './firebase.js';
 import { showNotification, showAlert, showConfirm } from './ui.js';
+import { mostrarBolsa } from './bolsa3d.js';
 
 const DENSIDAD = 0.92;
 const MAX_MINUTOS_TRABAJO = 14 * 60;      // más que esto no es un trabajo: no se usa para las horas
@@ -27,7 +28,7 @@ let productosDocs = new Map();
 let productosLeidos = false;
 let objetivosCalc = new Map();   // código -> { uh, modo: 'A'|'M', ref } objetivo vigente hoy
 const HORAS_TURNO = 8;
-let vista = localStorage.getItem('prodVista') || 'general';
+let vista = localStorage.getItem('prodVista') === 'trabajos' ? 'trabajos' : 'general';
 let perfilAbierto = null;        // código del producto abierto en la vista Productos
 const ordenes = {
     productos: { campo: 'ultimo', asc: false },
@@ -689,9 +690,94 @@ function pintarProductos(lista) {
             || '<tr><td colspan="13" class="text-muted">No hay productos que coincidan con la búsqueda.</td></tr>'}</tbody>`;
 }
 
-// ---------- Ficha de un producto (toda su historia, sin los filtros) ----------
-// Mismo diseño que la ficha del personal. Sin producto elegido se ve el esqueleto vacío.
-function pintarPerfil() {
+// ---------- Balanza: ¿la producción está abajo, en el óptimo o arriba del objetivo? ----------
+// Compara lo hecho con lo que se tendría que haber hecho: objetivo por hora de cada producto × horas trabajadas.
+const BALANZA_MIN = 40, BALANZA_MAX = 130;   // la escala va de 40 a 130 % del objetivo (lo de afuera queda en el tope)
+function pintarBalanza(cont, lista, titulo) {
+    if (!cont) return;
+    const u = configCarga.umbrales;
+    const medidos = lista.filter(t => t.calc.uhObj && t.rend?.obj?.uh);
+    const esperado = medidos.reduce((s, t) => s + t.rend.obj.uh * t.calc.minutosObj / 60, 0);
+    const hecho = medidos.reduce((s, t) => s + t.unidades_producidas, 0);
+    const pct = esperado > 0 ? hecho / esperado * 100 : null;
+    const cx = 120, cy = 118, r = 92;
+    const fraccion = p => (Math.min(BALANZA_MAX, Math.max(BALANZA_MIN, p)) - BALANZA_MIN) / (BALANZA_MAX - BALANZA_MIN);
+    const punto = p => { const a = Math.PI - fraccion(p) * Math.PI; return [cx + r * Math.cos(a), cy - r * Math.sin(a)]; };
+    const arco = (p1, p2, clase) => { const [x1, y1] = punto(p1), [x2, y2] = punto(p2); return `<path class="${clase}" d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}"/>`; };
+    const marca = (p, texto) => { const [x, y] = punto(p); const [xt, yt] = [cx + (x - cx) * 1.17, cy + (y - cy) * 1.17]; return `<text class="prod-balanza-marca" x="${xt.toFixed(1)}" y="${yt.toFixed(1)}">${texto}</text>`; };
+    const firmaEscala = `${u.verde}|${u.amarillo}`;
+    if (cont.dataset.escala !== firmaEscala) {
+        cont.dataset.escala = firmaEscala;
+        cont.innerHTML = `<div class="card-body">
+            <div class="prod-balanza-titulo"><i class="bi bi-speedometer me-1"></i><span></span></div>
+            <svg viewBox="0 0 240 140" class="prod-balanza-svg" role="img">
+                <path class="prod-balanza-fondo" d="M${punto(BALANZA_MIN).join(' ')} A${r} ${r} 0 0 1 ${punto(BALANZA_MAX).join(' ')}"/>
+                ${arco(BALANZA_MIN, u.amarillo, 'zona-rojo')}${arco(u.amarillo, u.verde, 'zona-amarillo')}${arco(u.verde, 100, 'zona-verde')}${arco(100, BALANZA_MAX, 'zona-record')}
+                ${marca(u.amarillo, u.amarillo)}${marca(u.verde, u.verde)}${marca(100, '100')}
+                <text class="prod-balanza-lado" x="22" y="136">Abajo</text><text class="prod-balanza-lado" x="218" y="136" text-anchor="end">Arriba</text>
+                <g class="prod-balanza-aguja" style="transform: rotate(-90deg)"><path d="M${cx - 4} ${cy} L${cx} ${cy - r + 10} L${cx + 4} ${cy} Z"/><circle cx="${cx}" cy="${cy}" r="8"/></g>
+            </svg>
+            <div class="prod-balanza-valor"><b></b><span></span></div>
+            <small class="prod-balanza-pie"></small>
+        </div>`;
+    }
+    const nivel = pct === null ? '' : pct > 100 ? 'record' : pct >= u.verde ? 'verde' : pct >= u.amarillo ? 'amarillo' : 'rojo';
+    const estado = pct === null ? 'Sin trabajos medidos con objetivo' : pct > 100 ? 'Arriba del objetivo' : pct >= u.verde ? 'Óptimo' : 'Abajo del objetivo';
+    cont.className = `card prod-balanza ${nivel}`;
+    cont.querySelector('.prod-balanza-titulo span').textContent = titulo;
+    // Se espera un cuadro para que la aguja se mueva con la transición (también la primera vez).
+    const aguja = cont.querySelector('.prod-balanza-aguja');
+    const grados = pct === null ? -90 : fraccion(pct) * 180 - 90;
+    requestAnimationFrame(() => { aguja.style.transform = `rotate(${grados.toFixed(1)}deg)`; });
+    cont.querySelector('.prod-balanza-valor b').textContent = pct === null ? '—' : `${num(pct)} %`;
+    cont.querySelector('.prod-balanza-valor span').textContent = estado;
+    cont.querySelector('.prod-balanza-pie').textContent = pct === null
+        ? 'Hace falta que los productos tengan objetivo y los trabajos tiempo medido.'
+        : `Hecho ${num(hecho)} u · debía ${num(esperado)} u (objetivo × horas) · ${num(medidos.length)} trabajo${medidos.length === 1 ? '' : 's'}`;
+    cont.querySelector('svg').setAttribute('aria-label', `${titulo}: ${pct === null ? 'sin datos' : `${num(pct)} % del objetivo, ${estado}`}`);
+}
+
+// ---------- Ficha de un producto ----------
+// Mismo diseño que la ficha del personal. Sin producto elegido se ve el selector y abajo el general.
+let fichaPintada = null;          // el producto que muestra la ficha ahora
+let direccionFicha = 1;
+let cambioFichaEnCurso = 0;
+function deslizar(elementos, aplicar, direccion) {
+    // La misma animación que al pasar de operario en Personal
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !elementos.every(el => el?.animate)) return aplicar();
+    const turno = ++cambioFichaEnCurso;
+    const salida = elementos.map(el => el.animate(
+        [{ opacity: 1, transform: 'translateX(0)' }, { opacity: 0, transform: `translateX(${-direccion * 22}px)` }],
+        { duration: 150, easing: 'ease-in', fill: 'forwards' }));
+    Promise.race([Promise.all(salida.map(a => a.finished)).catch(() => {}), new Promise(r => setTimeout(r, 300))]).then(() => {
+        if (turno !== cambioFichaEnCurso) return;
+        aplicar();
+        elementos.forEach(el => {
+            el.getAnimations().forEach(a => a.cancel());
+            el.animate([{ opacity: 0, transform: `translateX(${direccion * 22}px)` }, { opacity: 1, transform: 'translateX(0)' }],
+                { duration: 240, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+        });
+    });
+}
+function elegirProducto(codigo, direccion = 1) {
+    direccionFicha = direccion;
+    perfilAbierto = codigo;
+}
+
+function pintarPerfil(lista = []) {
+    const codigo = perfilAbierto;
+    const cambio = codigo && fichaPintada && fichaPintada !== codigo;
+    const aplicar = () => pintarFichaAhora(lista);
+    if (cambio) {
+        fichaPintada = codigo;
+        deslizar([$('prod-ficha-datos'), $('prod-ficha-extra')], aplicar, direccionFicha);
+    } else {
+        fichaPintada = codigo;
+        aplicar();
+    }
+}
+
+function pintarFichaAhora(lista) {
     const codigo = perfilAbierto;
     const admin = esAdmin();
     const ts = codigo ? trabajos.filter(t => t.codigo === codigo) : [];
@@ -706,73 +792,87 @@ function pintarPerfil() {
     const maquinas = [...new Set(ts.map(t => t.maquina))];
     const niveles = ['record', 'verde', 'amarillo', 'rojo'].map(n => [n, ts.filter(t => t.rend?.nivel === n).length]);
     const posicion = codigo ? ordenProductosVisible.indexOf(codigo) : -1;
+    const selector = `<div class="hor-selector-operario">
+            <button type="button" class="hor-selector-flecha" data-ficha-mover="-1" title="Producto anterior de la lista" aria-label="Producto anterior" ${posicion === 0 ? 'disabled' : ''}><i class="bi bi-chevron-left"></i></button>
+            <div class="hor-selector-nombre prod-ficha-nombre" data-ficha-buscar title="Buscar un producto con la lupa">
+                <h4>${codigo ? textoMedida(m) : 'Elegí un producto'}</h4>
+                <i class="bi bi-search" aria-hidden="true"></i>
+            </div>
+            <button type="button" class="hor-selector-flecha" data-ficha-mover="1" title="Producto siguiente de la lista" aria-label="Producto siguiente" ${codigo && posicion >= ordenProductosVisible.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-right"></i></button>
+        </div>`;
+    const acciones = (admin || codigo) ? `<div class="prod-ficha-acciones">
+            ${admin && codigo ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar producto</button>' : ''}
+            ${admin ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="nuevo"><i class="bi bi-plus-lg me-1"></i>Nuevo</button>' : ''}
+            ${codigo ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="cerrar" title="Cerrar la ficha y volver al general"><i class="bi bi-x-lg"></i></button>' : ''}
+        </div>` : '';
 
-    const notaObjetivo = !codigo ? 'Elegí un producto para ver su objetivo.'
-        : !obj ? 'Todavía sin cortes con tiempo medido: escribí uno para fijarlo a mano.'
+    // Bolsa 3D a la izquierda (solo con un producto elegido)
+    const visor = $('prod-bolsa');
+    visor.hidden = !codigo;
+    if (codigo) {
+        const brillo = mostrarBolsa($('prod-bolsa-lienzo'), { clave: codigo, ancho: m?.ancho, largo: m?.largo, tipo: p.tipoBolsa || 'lisa', color: p.colorBolsa || 'transparente' });
+        visor.classList.toggle('sin-3d', !brillo);
+        if (brillo) visor.style.setProperty('--brillo', brillo);
+    }
+
+    if (!codigo) {
+        $('prod-ficha-datos').innerHTML = `<div class="hor-perfil-cabecera">
+            <span class="hor-avatar hor-avatar-grande prod-ficha-avatar"><i class="bi bi-box-seam"></i></span>
+            <div class="hor-perfil-datos">${selector}
+                <div class="hor-perfil-info"><span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o tocá uno de la lista de abajo. Mientras tanto se ve el general.</span></div>
+            </div>${acciones}</div>`;
+        $('prod-ficha-extra').hidden = true;
+        return;
+    }
+
+    const notaObjetivo = !obj ? 'Todavía sin cortes con tiempo medido: escribí uno para fijarlo a mano.'
         : obj.modo === 'M' ? `Puesto a mano el ${fechaCorta(obj.desde)}.`
         : p.objetivoManual ? `Un corte superó el objetivo puesto a mano: ${quienCuando(obj.ref)}.`
         : `Récord: ${quienCuando(obj.ref)}.`;
     const valorObjetivo = obj ? Math.round(obj.uh) : '';
-    const objetivoHtml = admin && codigo
+    const objetivoHtml = admin
         ? `<input type="text" inputmode="numeric" id="prod-objetivo-manual" class="prod-objetivo-input" value="${esc(valorObjetivo)}" placeholder="—" data-valor="${esc(valorObjetivo)}" title="Escribí el objetivo y apretá Enter: pasa a ser M (puesto a mano)" aria-label="Objetivo por hora">`
         : `<strong class="prod-objetivo-input">${obj ? num(obj.uh) : '—'}</strong>`;
 
-    $('prod-perfil').innerHTML = `
-    <div class="card hor-operario-card prod-ficha mb-3">
-        <div class="card-body hor-operario-card-body">
-            <div class="hor-perfil-cabecera">
-                <span class="hor-avatar hor-avatar-grande prod-ficha-avatar">${codigo ? esc(codigo) : '<i class="bi bi-box-seam"></i>'}</span>
-                <div class="hor-perfil-datos">
-                    <div class="hor-selector-operario">
-                        <button type="button" class="hor-selector-flecha" data-ficha-mover="-1" title="Producto anterior de la lista" aria-label="Producto anterior" ${posicion <= 0 && codigo ? 'disabled' : ''}><i class="bi bi-chevron-left"></i></button>
-                        <div class="hor-selector-nombre prod-ficha-nombre" data-ficha-buscar title="Buscar un producto con la lupa">
-                            <h4>${codigo ? `${textoMedida(m)}${p.nombre ? ` · ${esc(p.nombre)}` : ''}` : 'Elegí un producto'}</h4>
-                            <i class="bi bi-search" aria-hidden="true"></i>
-                        </div>
-                        <button type="button" class="hor-selector-flecha" data-ficha-mover="1" title="Producto siguiente de la lista" aria-label="Producto siguiente" ${codigo && posicion >= ordenProductosVisible.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-right"></i></button>
-                    </div>
-                    <div class="hor-perfil-info">${codigo ? [
-                        dato('Código', esc(codigo)),
-                        dato('Medida', textoMedida(m)),
-                        dato('Origen', p.origen === 'manual' ? 'Cargado a mano' : productosDocs.has(codigo) ? 'Lo creó la carga' : 'Solo en trabajos'),
-                        dato('Operarios', esc(operarios.join(', '))),
-                        dato('Máquinas', esc(maquinas.join(', '))),
-                    ].join('') : '<span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o tocá uno de la lista de abajo.</span>'}</div>
-                </div>
-                ${admin ? `<div class="prod-ficha-acciones">
-                    ${codigo ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar producto</button>' : ''}
-                    <button type="button" class="btn btn-sm btn-outline-secondary" data-accion="nuevo"><i class="bi bi-plus-lg me-1"></i>Nuevo</button>
-                </div>` : ''}
-            </div>
-            <div class="hor-perfil prod-ficha-pie">
-                <div class="prod-ficha-objetivo">
-                    <small>Objetivo por hora ${chipModo(obj?.modo)}</small>
-                    <div class="prod-ficha-objetivo-fila">
-                        ${objetivoHtml}<span class="prod-ficha-unidad">u/h</span>
-                        ${admin && p.objetivoManual ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="automatico" title="Vuelve al objetivo automático: el máximo que se cortó"><i class="bi bi-arrow-counterclockwise me-1"></i>Restablecer</button>' : ''}
-                    </div>
-                    <small>${esc(notaObjetivo)}</small>
-                </div>
-                <div class="prod-ficha-objetivo">
-                    <small>Objetivo del turno de ${HORAS_TURNO} h</small>
-                    <div class="prod-ficha-objetivo-fila"><strong class="prod-objetivo-input">${obj ? num(obj.uh * HORAS_TURNO) : '—'}</strong><span class="prod-ficha-unidad">u</span></div>
-                    <small>objetivo por hora × ${HORAS_TURNO}</small>
-                </div>
-            </div>
+    $('prod-ficha-datos').innerHTML = `
+        <div class="hor-perfil-cabecera">
+            <div class="hor-perfil-datos">${selector}
+                <div class="hor-perfil-info">${[
+                    dato('Código', esc(codigo)),
+                    p.nombre ? dato('Nombre', esc(p.nombre)) : '',
+                    dato('Origen', p.origen === 'manual' ? 'Cargado a mano' : productosDocs.has(codigo) ? 'Lo creó la carga' : 'Solo en trabajos'),
+                    dato('Operarios', esc(operarios.join(', '))),
+                    dato('Máquinas', esc(maquinas.join(', '))),
+                ].join('')}</div>
+            </div>${acciones}
         </div>
-    </div>
-    <div class="hor-kpis mb-3">
+        <div class="hor-perfil prod-ficha-pie">
+            <div class="prod-ficha-objetivo">
+                <small>Objetivo por hora ${chipModo(obj?.modo)}</small>
+                <div class="prod-ficha-objetivo-fila">
+                    ${objetivoHtml}<span class="prod-ficha-unidad">u/h</span>
+                    ${admin && p.objetivoManual ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="automatico" title="Vuelve al objetivo automático: el máximo que se cortó"><i class="bi bi-arrow-counterclockwise me-1"></i>Restablecer</button>' : ''}
+                </div>
+                <small>${esc(notaObjetivo)}</small>
+            </div>
+            <div class="prod-ficha-objetivo">
+                <small>Objetivo del turno de ${HORAS_TURNO} h</small>
+                <div class="prod-ficha-objetivo-fila"><strong class="prod-objetivo-input">${obj ? num(obj.uh * HORAS_TURNO) : '—'}</strong><span class="prod-ficha-unidad">u</span></div>
+                <small>objetivo por hora × ${HORAS_TURNO}</small>
+            </div>
+        </div>`;
+
+    $('prod-ficha-extra').hidden = false;
+    pintarBalanza($('prod-ficha-balanza'), lista.filter(t => t.codigo === codigo), 'Este producto en el período elegido');
+    $('prod-ficha-kpis').innerHTML = `
         ${kpi('Promedio por hora', e.prom ? `${num(e.prom)} u/h` : '—', e.prom ? `≈ ${num(e.prom * HORAS_TURNO)} por turno de ${HORAS_TURNO} h` : '')}
         ${kpi('Máximo', e.max ? `${num(e.max.calc.uhObj)} u/h` : '—', quienCuando(e.max), '#f5c542')}
         ${kpi('Mínimo', e.min ? `${num(e.min.calc.uhObj)} u/h` : '—', quienCuando(e.min), '#ff8a8a')}
         ${kpi('Veces cortado', num(e.cortes), e.cortes ? `primera ${fechaCorta(e.primero)} · última ${fechaCorta(e.ultimo)}` : '')}
         ${kpi('Unidades', num(e.unidades), e.kg ? `${num(e.kg)} kg · scrap ${num(e.scrap / e.kg * 100, 1)} %` : '')}
-        ${kpi('Rendimiento promedio', e.rendProm !== null ? `${num(e.rendProm)} %` : '—', niveles.map(([n, c]) => `${chipNivel(n)} ${c}`).join(' '))}
-    </div>
-    <div class="card prod-card-grupos mb-3"><div class="card-header prod-grupos-cabecera"><b>Cada vez que se cortó</b><small class="text-muted ms-auto">Toda la historia del producto (no usa los filtros). u/h con los descansos fichados descontados.</small></div>
-        <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla">${codigo
-            ? tablaTrabajos('perfHist', filasTrabajos(ts, enCurso.filter(t => t.codigo === codigo)), false)
-            : '<tbody><tr><td class="text-muted">Elegí un producto para ver cada corte con su operario, máquina y rendimiento.</td></tr></tbody>'}</table></div></div>`;
+        ${kpi('Rendimiento promedio', e.rendProm !== null ? `${num(e.rendProm)} %` : '—', niveles.map(([n, c]) => `${chipNivel(n)} ${c}`).join(' '))}`;
+    $('prod-ficha-historial').innerHTML = `<div class="card prod-card-grupos mb-3"><div class="card-header prod-grupos-cabecera"><b>Cada vez que se cortó</b><small class="text-muted ms-auto">Toda la historia del producto (no usa los filtros). u/h con los descansos fichados descontados.</small></div>
+        <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla">${tablaTrabajos('perfHist', filasTrabajos(ts, enCurso.filter(t => t.codigo === codigo)), false)}</table></div></div>`;
 }
 
 // ---------- Vista Trabajos y rendimiento ----------
@@ -897,6 +997,8 @@ function abrirProducto(codigo = null) {
     $('prod-producto-largo').value = m ? String(m.largo).replace('.', ',') : '';
     $('prod-producto-espesor').value = m ? String(m.espesor).replace('.', ',') : '';
     $('prod-producto-objetivo').value = p.objetivoManual || '';
+    $('prod-producto-tipo').value = p.tipoBolsa || 'lisa';
+    $('prod-producto-color').value = p.colorBolsa || 'transparente';
     $('prod-producto-eliminar').hidden = !codigo;
     bootstrap.Modal.getOrCreateInstance($('modalProducto')).show();
 }
@@ -945,6 +1047,7 @@ async function guardarProducto() {
     const datos = {
         medida: `${ancho}x${largo}x${espesor}`, ancho, largo, espesor,
         nombre: $('prod-producto-nombre').value.trim().slice(0, 60),
+        tipoBolsa: $('prod-producto-tipo').value, colorBolsa: $('prod-producto-color').value,
         actualizadoEn: new Date(), actualizadoPor: state.usuario?.uid || '',
     };
     if (objetivo === null) { if (anterior.objetivoManual) Object.assign(datos, { objetivoManual: null, objetivoManualEn: null }); }
@@ -967,7 +1070,7 @@ function actualizarListaBuscador() {
     let lista = $('prod-lista-productos');
     if (!lista) { lista = document.createElement('datalist'); lista.id = 'prod-lista-productos'; document.body.appendChild(lista); }
     if (state.currentActivePanel !== 'produccion') return;
-    if (vista !== 'productos') { buscador.removeAttribute('list'); buscador.placeholder = 'Código o medida (ej: 1045 o 45x60)'; return; }
+    if (vista !== 'general') { buscador.removeAttribute('list'); buscador.placeholder = 'Código o medida (ej: 1045 o 45x60)'; return; }
     const opciones = todosLosCodigos().sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(c => `<option value="${esc(textoProducto(c))} ·"></option>`).join('');
     if (lista.dataset.firma !== opciones) { lista.innerHTML = opciones; lista.dataset.firma = opciones; }
     buscador.setAttribute('list', 'prod-lista-productos');
@@ -975,23 +1078,23 @@ function actualizarListaBuscador() {
 }
 // Con la lupa: si lo escrito es un producto (elegido de la lista o un código completo), se abre su ficha.
 function elegirDesdeBuscador(forzar = false) {
-    if (state.currentActivePanel !== 'produccion' || vista !== 'productos') return;
+    if (state.currentActivePanel !== 'produccion' || vista !== 'general') return;
     const valor = state.elements.buscador?.value || '';
     const codigos = todosLosCodigos();
     let codigo = valor.match(/^\s*(\d{4})\s*·/)?.[1] || (/^\s*\d{4}\s*$/.test(valor) ? valor.trim() : null);
     if (!codigo && forzar) codigo = ordenProductosVisible[0] || null;
-    if (codigo && codigos.includes(codigo) && codigo !== perfilAbierto) { perfilAbierto = codigo; renderPronto(); }
+    if (codigo && codigos.includes(codigo) && codigo !== perfilAbierto) { elegirProducto(codigo, 1); renderPronto(); }
 }
 function moverFicha(paso) {
     const lista = ordenProductosVisible;
     if (!lista.length) return;
     const i = lista.indexOf(perfilAbierto);
-    perfilAbierto = lista[i < 0 ? (paso > 0 ? 0 : lista.length - 1) : Math.min(lista.length - 1, Math.max(0, i + paso))];
+    elegirProducto(lista[i < 0 ? (paso > 0 ? 0 : lista.length - 1) : Math.min(lista.length - 1, Math.max(0, i + paso))], paso);
     render();
 }
 
 function cambiarVista(nueva) {
-    vista = ['general', 'productos', 'trabajos'].includes(nueva) ? nueva : 'general';
+    vista = nueva === 'trabajos' ? 'trabajos' : 'general';   // 'productos' quedó unida al general
     localStorage.setItem('prodVista', vista);
     render();
 }
@@ -1013,7 +1116,9 @@ function pintarResumenFiltros() {
         periodo.value ? periodo.selectedOptions[0].textContent : `${fecha(f.desde)} a ${fecha(f.hasta)}`,
         f.maquina, f.turno, f.operario, descontarDescansos() ? '' : 'con descansos',
     ].filter(Boolean);
-    $('prod-filtros-resumen').textContent = partes.join(' · ');
+    $('prod-btn-filtros').title = `Filtros: ${partes.join(' · ')}`;
+    // Un puntito avisa que hay filtros distintos de los de siempre (últimos 30 días, todo, descontando descansos)
+    $('prod-filtros-punto').hidden = periodo.value === '30' && !f.maquina && !f.turno && !f.operario && descontarDescansos();
     const abiertos = !$('prod-filtros').hidden;
     $('prod-btn-filtros').setAttribute('aria-expanded', String(abiertos));
 }
@@ -1031,7 +1136,6 @@ function render() {
     pintarEnCurso();
     document.querySelectorAll('#prod-vistas [data-vista]').forEach(b => b.classList.toggle('active', b.dataset.vista === vista));
     $('prod-vista-general').hidden = vista !== 'general';
-    $('prod-vista-productos').hidden = vista !== 'productos';
     $('prod-vista-trabajos').hidden = vista !== 'trabajos';
     if (!cargado) return;
     calcularTrabajos();
@@ -1042,13 +1146,14 @@ function render() {
         ? `${num(lista.length)} de ${num(trabajos.length)} trabajos. Las horas van del inicio al cierre de cada trabajo${descontarDescansos() ? ', sin los descansos fichados' : ', con los descansos incluidos'}.`
         : 'Todavía no hay registros de producción. Se cargan desde la web de carga (produccion.html).';
     actualizarListaBuscador();
-    if (vista === 'productos') {
-        if (perfilAbierto && !todosLosCodigos().includes(perfilAbierto)) perfilAbierto = null;
-        pintarProductos(lista);
-        pintarPerfil();
-        return;
-    }
     if (vista === 'trabajos') return pintarVistaTrabajos(lista);
+    // General y productos: con un producto elegido se ve su ficha; si no, el general.
+    if (perfilAbierto && !todosLosCodigos().includes(perfilAbierto)) perfilAbierto = null;
+    pintarProductos(lista);
+    pintarPerfil(lista);
+    $('prod-general-contenido').hidden = !!perfilAbierto;
+    if (perfilAbierto) return;
+    pintarBalanza($('prod-balanza'), lista, 'Producción del período contra el objetivo');
     pintarKpis(resumir(lista));
     pintarMaquinas(lista);
     pintarGraficos(lista);
@@ -1278,7 +1383,7 @@ function iniciarUnaVez() {
         if (borrar) return borrarRegistro(borrar.dataset.borrar);
         if (e.target.closest('.prod-just')) return;
         const producto = e.target.closest('[data-producto]');
-        if (producto) { e.preventDefault(); perfilAbierto = producto.dataset.producto; window.scrollTo({ top: 0, behavior: 'smooth' }); return cambiarVista('productos'); }
+        if (producto) { e.preventDefault(); elegirProducto(producto.dataset.producto, 1); window.scrollTo({ top: 0, behavior: 'smooth' }); return cambiarVista('general'); }
         const mover = e.target.closest('[data-ficha-mover]');
         if (mover) return moverFicha(Number(mover.dataset.fichaMover));
         if (e.target.closest('[data-ficha-buscar]')) {   // tocar el nombre abre la lupa
@@ -1288,6 +1393,7 @@ function iniciarUnaVez() {
         const accion = e.target.closest('#prod-perfil [data-accion]')?.dataset.accion;
         if (accion === 'editar') return abrirProducto(perfilAbierto);
         if (accion === 'nuevo') return abrirProducto(null);
+        if (accion === 'cerrar') { perfilAbierto = null; return render(); }
         if (accion === 'automatico') return fijarObjetivoManual(null);
     });
     panel.addEventListener('change', e => {

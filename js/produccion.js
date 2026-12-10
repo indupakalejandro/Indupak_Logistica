@@ -756,6 +756,15 @@ function deslizar(elementos, aplicar, direccion) {
         });
     });
 }
+// Al pasar del general a un producto (o al revés) los bloques entran de a uno, subiendo y apareciendo.
+let modoPintado = null;
+function aparecer(elementos) {
+    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+    elementos.filter(el => el?.animate && !el.hidden).forEach((el, i) => {
+        el.animate([{ opacity: 0, transform: 'translateY(16px) scale(0.985)' }, { opacity: 1, transform: 'none' }],
+            { duration: 420, delay: Math.min(i, 10) * 55, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
+    });
+}
 function elegirProducto(codigo, direccion = 1) {
     direccionFicha = direccion;
     perfilAbierto = codigo;
@@ -772,6 +781,13 @@ function pintarPerfil(lista = []) {
         fichaPintada = codigo;
         aplicar();
     }
+    const modo = codigo ? 'producto' : 'general';
+    if (modo === modoPintado) return;
+    modoPintado = modo;
+    // El general se pinta justo después (en el mismo cuadro), así que se puede animar ya.
+    aparecer(codigo
+        ? [$('prod-bolsa'), $('prod-ficha-datos'), ...$('prod-ficha-kpis').children, $('prod-ficha-balanza'), $('prod-ficha-extra')]
+        : [$('prod-ficha-datos'), ...$('prod-general-contenido').children]);
 }
 
 function pintarFichaAhora(lista) {
@@ -1140,6 +1156,7 @@ function render() {
     document.querySelectorAll('#prod-vistas [data-vista]').forEach(b => b.classList.toggle('active', b.dataset.vista === vista));
     $('prod-vista-general').hidden = vista !== 'general';
     $('prod-vista-trabajos').hidden = vista !== 'trabajos';
+    $('panel-produccion').classList.toggle('prod-cargando', !cargado);
     if (!cargado) return;
     calcularTrabajos();
     calcularObjetivos();

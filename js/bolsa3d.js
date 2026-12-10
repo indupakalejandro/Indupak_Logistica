@@ -12,6 +12,7 @@ const COLORES = {
     rojo: { color: 0xd23b3b, opacidad: 0.94, brillo: '#ff7a7a' },
     amarillo: { color: 0xf2c230, opacidad: 0.94, brillo: '#ffe27a' },
     naranja: { color: 0xf07a1f, opacidad: 0.95, brillo: '#ffb36b' },
+    caramelo: { color: 0xb8742a, opacidad: 0.62, brillo: '#ffb057' },   // material recuperado (bolsa de leña)
 };
 export const TIPOS_BOLSA = ['lisa', 'camiseta', 'manija', 'basura', 'lena'];
 
@@ -48,10 +49,10 @@ function texturaArrugas(THREE) {
     return t;
 }
 
-// Recortes (agujero de la manija, malla de la bolsa de leña) dibujados en un mapa de transparencia.
+// Recorte del agujero de la manija dibujado en un mapa de transparencia.
 // La coordenada u va de un costado al otro de la bolsa (igual adelante y atrás) y v de abajo hacia arriba.
 function mapaRecortes(THREE, tipo) {
-    if (tipo !== 'manija' && tipo !== 'lena') return null;
+    if (tipo !== 'manija') return null;
     const ancho = 256, alto = 512, c = document.createElement('canvas');
     c.width = ancho; c.height = alto;
     const g = c.getContext('2d');
@@ -59,12 +60,6 @@ function mapaRecortes(THREE, tipo) {
     g.fillStyle = '#000';
     if (tipo === 'manija') {
         g.beginPath(); g.ellipse(ancho / 2, alto * 0.085, ancho * 0.17, alto * 0.028, 0, 0, Math.PI * 2); g.fill();
-    } else {
-        // Malla: rombos calados en todo el cuerpo salvo la faja de arriba (donde va el cordón).
-        const paso = 14;
-        for (let y = alto * 0.1; y < alto - 4; y += paso) for (let x = (Math.floor(y / paso) % 2) * paso / 2; x < ancho; x += paso) {
-            g.beginPath(); g.moveTo(x, y - 5); g.lineTo(x + 5, y); g.lineTo(x, y + 5); g.lineTo(x - 5, y); g.closePath(); g.fill();
-        }
     }
     const t = new THREE.CanvasTexture(c);
     t.flipY = true;
@@ -207,6 +202,8 @@ export function mostrarBolsa(host, { clave, ancho, largo, tipo = 'lisa', color =
         console.warn('No se pudo iniciar el dibujo 3D de la bolsa:', e);
         return null;
     }
+    // La bolsa de leña se hace con material recuperado: siempre caramelo transparente.
+    if (tipo === 'lena') color = 'caramelo';
     const estilo = COLORES[color] || COLORES.transparente;
     const firma = `${clave}|${ancho}|${largo}|${tipo}|${color}`;
     if (visor.clave === firma) return estilo.brillo;
@@ -230,7 +227,7 @@ export function mostrarBolsa(host, { clave, ancho, largo, tipo = 'lisa', color =
         opacity: estilo.opacidad,
         depthWrite: !transparente,
         alphaMap: mapaRecortes(THREE, tipo),
-        alphaTest: tipo === 'manija' || tipo === 'lena' ? 0.5 : 0,
+        alphaTest: tipo === 'manija' ? 0.5 : 0,
     });
     if (material.alphaMap && !transparente) material.transparent = false;
     visor.tam = { ancho: w * 2.1, alto: h * 1.05 };
@@ -244,14 +241,6 @@ export function mostrarBolsa(host, { clave, ancho, largo, tipo = 'lisa', color =
         precinto.rotation.x = Math.PI / 2;
         precinto.position.y = h * 0.9 - h / 2 - h * 0.045;
         visor.grupo.add(precinto);
-    } else if (tipo === 'lena') {
-        // Cordón de cierre
-        const cordon = new THREE.Mesh(new THREE.TorusGeometry(w * 0.98, w * 0.022, 8, 64),
-            new THREE.MeshStandardMaterial({ color: 0xf5f5f5, roughness: 0.8 }));
-        cordon.rotation.x = Math.PI / 2;
-        cordon.scale.set(1, 0.28, 1);
-        cordon.position.y = h * 0.95 - h / 2;
-        visor.grupo.add(cordon);
     }
     visor.t0 = performance.now();   // la entrada (escala 0 → 1) vuelve a empezar con cada producto
     return estilo.brillo;

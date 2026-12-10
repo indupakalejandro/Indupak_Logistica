@@ -13,7 +13,11 @@ const MIN_ENTRE_REVISIONES_MS = 60 * 1000;
 const CLAVE_RECARGA = 'indupak-actualizacion-recarga';
 
 let archivos = [];
-let firmasIniciales = new Map();
+// Por archivo: la etiqueta que dio el servidor (ETag o fecha) y un resumen del contenido de la versión en uso.
+// La etiqueta sola no alcanza: GitHub Pages la puede dar distinta según qué servidor responda aunque el
+// archivo sea el mismo, y eso hacía que el sistema "se actualizara" sin haber subido nada. Por eso, cuando
+// la etiqueta cambia, se baja el archivo y se compara el contenido; solo si el contenido es otro se recarga.
+const base = new Map();
 let ultimaRevision = 0;
 let revisando = null;
 let recargaPendiente = false;
@@ -38,36 +42,26 @@ function resumenTexto(texto) {
     return `t${texto.length}:${h}`;
 }
 
-// Algo que cambia cuando cambia el archivo: ETag o fecha de modificación; si el servidor no los da, el contenido.
-async function firmaDeRespuesta(respuesta) {
-    if (!respuesta.ok) return null;
-    const etiqueta = respuesta.headers.get('ETag') || respuesta.headers.get('Last-Modified');
-    if (etiqueta) return etiqueta.replace(/^W\//, '');
-    if (respuesta.type === 'opaque') return null;
-    return resumenTexto(await respuesta.text());
-}
-
-async function firmaEnServidor(url) {
+async function etiquetaEnServidor(url) {
     try {
-        const cabecera = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-        if (cabecera.ok && (cabecera.headers.get('ETag') || cabecera.headers.get('Last-Modified'))) {
-            return firmaDeRespuesta(cabecera);
-        }
-        return firmaDeRespuesta(await fetch(url, { cache: 'no-store' }));
+        const r = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+        if (!r.ok) return null;
+        return (r.headers.get('ETag') || r.headers.get('Last-Modified') || '').replace(/^W\//, '') || null;
     } catch {
         return null; // Sin conexión: no se sabe, no se hace nada.
     }
 }
 
-// La versión que este navegador tiene guardada (la que se está usando).
-async function firmaGuardada(url) {
+// modo 'no-store': lo que hay en el servidor ahora; 'force-cache': la copia que este navegador tiene guardada.
+async function contenido(url, modo) {
     try {
-        return await firmaDeRespuesta(await fetch(url, { cache: 'force-cache' }));
+        const r = await fetch(url, { cache: modo });
+        if (!r.ok || r.type === 'opaque') return null;
+        return resumenTexto(await r.text());
     } catch {
         return null;
     }
 }
-
 function hayAlguienTrabajando() {
     if (document.querySelector('.modal.show')) return true;
     const activo = document.activeElement;
@@ -90,29 +84,28 @@ async function descargarYRecargar() {
     location.reload();
 }
 
-async function revisar({ contraLoGuardado = false } = {}) {
+async function revisar({ alAbrir = false } = {}) {
     if (revisando || recargaPendiente) return revisando;
     if (!navigator.onLine) return;
     ultimaRevision = Date.now();
     revisando = (async () => {
         try {
-            const enServidor = await Promise.all(archivos.map(firmaEnServidor));
             let cambio = false;
-            for (let i = 0; i < archivos.length; i++) {
-                const nueva = enServidor[i];
-                if (!nueva) continue;
-                let anterior = firmasIniciales.get(archivos[i]);
-                if (contraLoGuardado) {
-                    anterior = await firmaGuardada(archivos[i]);
-                    // Se toma como punto de partida lo que hay en el servidor ahora.
-                    firmasIniciales.set(archivos[i], nueva);
-                }
-                if (anterior && anterior !== nueva) cambio = true;
-            }
+            await Promise.all(archivos.map(async url => {
+                const etiqueta = await etiquetaEnServidor(url);
+                const anterior = base.get(url);
+                if (!alAbrir && anterior && etiqueta && etiqueta === anterior.etiqueta) return;   // nada nuevo
+                const enServidor = await contenido(url, 'no-store');
+                if (!enServidor) return;
+                // Al abrir se compara contra la copia guardada (la que se está usando ahora).
+                const enUso = alAbrir ? await contenido(url, 'force-cache') : anterior?.contenido;
+                if (enUso && enUso !== enServidor) cambio = true;
+                else base.set(url, { etiqueta, contenido: enServidor });
+            }));
             if (!cambio) return;
-            // Evita recargar en bucle si algo raro hace que la diferencia no desaparezca.
+            // Evita recargar en bucle (por ejemplo mientras GitHub termina de publicar en todos sus servidores).
             const ultimaRecarga = Number(sessionStorage.getItem(CLAVE_RECARGA) || 0);
-            if (contraLoGuardado && Date.now() - ultimaRecarga < 2 * 60 * 1000) return;
+            if (Date.now() - ultimaRecarga < 5 * 60 * 1000) return;
             await descargarYRecargar();
         } finally {
             revisando = null;
@@ -120,7 +113,6 @@ async function revisar({ contraLoGuardado = false } = {}) {
     })();
     return revisando;
 }
-
 function revisarSiCorresponde() {
     if (Date.now() - ultimaRevision < MIN_ENTRE_REVISIONES_MS) return;
     revisar();
@@ -133,7 +125,7 @@ export function iniciarActualizacionAutomatica() {
         setTimeout(() => showNotification('El sistema se actualizó a la última versión.', 'success', 4000), 1500);
     }
     // Al abrir: si el navegador cargó archivos viejos guardados, se actualiza enseguida.
-    revisar({ contraLoGuardado: true });
+    revisar({ alAbrir: true });
     setInterval(revisarSiCorresponde, CADA_CUANTO_MS);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarSiCorresponde(); });
     window.addEventListener('online', revisarSiCorresponde);

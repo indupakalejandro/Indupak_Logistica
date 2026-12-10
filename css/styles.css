@@ -2919,6 +2919,23 @@ input.prod-objetivo-input:focus { outline: none; border-style: solid; border-col
 .prod-ficha-lado .prod-ficha-acciones { justify-content: flex-end; }
 .prod-ficha-lado .prod-balanza { background: color-mix(in srgb, var(--text-color) 4%, transparent); }
 #prod-ficha-kpis[hidden], #prod-ficha-balanza[hidden] { display: none !important; }
+/* Dentro de la ficha el reloj va sin caja (en el general sí la lleva) */
+.prod-ficha-lado .prod-balanza { background: none !important; border: 0 !important; box-shadow: none !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; padding-top: 0; }
+/* Esqueleto de carga del panel Producción */
+.prod-esqueleto { display: none; pointer-events: none; }
+#panel-produccion.prod-cargando .prod-esqueleto { display: flex; flex-direction: column; gap: 1rem; }
+#panel-produccion.prod-cargando #prod-vista-general,
+#panel-produccion.prod-cargando #prod-vista-trabajos { display: none !important; }
+.prod-esq { border-radius: var(--radius-g2-xs, 14px); background-image: linear-gradient(90deg, var(--skel-base) 30%, var(--skel-brillo) 50%, var(--skel-base) 70%); background-size: 200% 100%; animation: skel-brillo 1.6s linear infinite; }
+.prod-esq-ficha { height: 150px; }
+.prod-esq-fila { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1rem; }
+.prod-esq-balanza { height: 230px; }
+.prod-esq-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8rem; }
+.prod-esq-kpis .prod-esq { height: 107px; }
+.prod-esq-dos { grid-template-columns: 1fr 1fr; }
+.prod-esq-grafico { height: 260px; }
+@media (max-width: 767.98px) { .prod-esq-fila, .prod-esq-dos { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { .prod-esq { animation-name: skel-pulso; } }
 @media (max-width: 1199.98px) {
     .prod-ficha-cuerpo { grid-template-columns: 240px minmax(0, 1fr); }
     .prod-ficha-lado { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }

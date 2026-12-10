@@ -1071,7 +1071,7 @@
     </main>
 
     <!-- ===== PANEL PRODUCCIÓN (análisis de lo cargado en produccion.html) ===== -->
-    <main id="panel-produccion" class="container-fluid mt-4 prod-panel" style="display: none;">
+    <main id="panel-produccion" class="container-fluid mt-4 prod-panel prod-cargando" style="display: none;">
         <div class="prod-cabecera">
             <div>
                 <h4 class="mb-0"><i class="bi bi-bar-chart me-2"></i>Producción</h4>
@@ -1129,6 +1129,16 @@
         <div class="prod-estado text-muted" id="prod-estado">Cargando producción…</div>
 
         <div class="alert alert-warning py-2" id="prod-aviso-config" hidden></div>
+
+        <!-- Esqueleto mientras llega la producción (igual que el inicio) -->
+        <div class="prod-esqueleto" id="prod-esqueleto" aria-hidden="true">
+            <div class="prod-esq prod-esq-ficha"></div>
+            <div class="prod-esq-fila">
+                <div class="prod-esq prod-esq-balanza"></div>
+                <div class="prod-esq-kpis"><div class="prod-esq"></div><div class="prod-esq"></div><div class="prod-esq"></div><div class="prod-esq"></div><div class="prod-esq"></div><div class="prod-esq"></div></div>
+            </div>
+            <div class="prod-esq-fila prod-esq-dos"><div class="prod-esq prod-esq-grafico"></div><div class="prod-esq prod-esq-grafico"></div></div>
+        </div>
 
         <!-- ===== Vista Trabajos: cada trabajo contra el objetivo de su producto ===== -->
         <div id="prod-vista-trabajos" hidden>
@@ -1267,7 +1277,7 @@
                                 <option value="camiseta">Camiseta</option>
                                 <option value="manija">Con manija troquelada</option>
                                 <option value="basura">De residuos</option>
-                                <option value="lena">Para leña (malla)</option>
+                                <option value="lena">Para leña (material recuperado, caramelo)</option>
                             </select></div>
                         <div class="col-6"><label class="form-label small mb-1">Color</label>
                             <select id="prod-producto-color" class="form-select">
@@ -1280,6 +1290,7 @@
                                 <option value="rojo">Rojo</option>
                                 <option value="amarillo">Amarillo</option>
                                 <option value="naranja">Naranja</option>
+                                <option value="caramelo">Caramelo transparente (recuperado)</option>
                             </select></div>
                     </div>
                     <p class="small text-muted mt-2 mb-0">La web de carga completa sola la medida cuando el operario escribe este código.</p>

@@ -370,8 +370,8 @@ input { font: inherit; }
             </label>
             <label>MÉTODO DE IMPRESIÓN
                 <select id="etq-modo">
+                    <option value="pixel">Gráfico (igual a la vista previa)</option>
                     <option value="tspl">TSPL nativo (rápido)</option>
-                    <option value="pixel">Imagen (igual a la vista previa)</option>
                 </select>
             </label>
             <label>AJUSTE VERTICAL
@@ -1161,12 +1161,14 @@ $('modal-cuerpo').addEventListener('input', e => {
 // Ajustes de la impresora: propios de cada PC.
 const impresion = {
     impresora: localStorage.getItem('etqImpresora') || '',
-    modo: localStorage.getItem('etqModo') || 'tspl',
+    // Gráfico por defecto (es el que mejor imprime en la 4BARCODE). Clave nueva: la anterior quedó guardada en
+    // 'tspl' sin que nadie lo eligiera, al detectar la impresora la primera vez.
+    modo: localStorage.getItem('etqModoImpresion') || 'pixel',
     calibYMm: Number(localStorage.getItem('etqCalibY')) || 0,
 };
 const guardarImpresion = () => {
     localStorage.setItem('etqImpresora', impresion.impresora);
-    localStorage.setItem('etqModo', impresion.modo);
+    localStorage.setItem('etqModoImpresion', impresion.modo);
     localStorage.setItem('etqCalibY', String(impresion.calibYMm));
 };
 let impresora = null;
@@ -1269,7 +1271,7 @@ function pintarEstadoEtq() {
     if (!impresora) { el.textContent = ''; return; }
     const lista = impresora.estado === 'lista';
     el.className = 'etq-estado' + (lista || impresora.estado === 'conectando' ? '' : ' mal');
-    el.textContent = lista ? `Impresora: ${impresion.impresora || E.IMPRESORA_POR_DEFECTO} · ${impresion.modo === 'tspl' ? 'TSPL' : 'imagen'}`
+    el.textContent = lista ? `Impresora: ${impresion.impresora || E.IMPRESORA_POR_DEFECTO} · ${impresion.modo === 'tspl' ? 'TSPL nativo' : 'gráfico'}`
         : impresora.estado === 'conectando' ? 'Conectando con la impresora…' : (impresora.detalle || 'La impresora no está lista.');
 }
 $('etq-campos').addEventListener('input', e => {

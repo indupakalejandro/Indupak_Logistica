@@ -2909,9 +2909,28 @@ input.prod-objetivo-input:focus { outline: none; border-style: solid; border-col
 }
 
 /* Ficha con la bolsa 3D a la izquierda y los datos a la derecha */
-.prod-ficha-cuerpo { flex-direction: row !important; align-items: stretch; gap: 1.2rem; }
+/* Ficha alta en tres columnas: bolsa | datos y tarjetas | botones y reloj */
+.prod-ficha-cuerpo { display: grid !important; grid-template-columns: 280px minmax(0, 1fr) 290px; align-items: start; gap: 1.2rem; }
+#prod-perfil:not(.con-producto) .prod-ficha-cuerpo { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.prod-ficha-cuerpo > .prod-bolsa { align-self: stretch; }
+.prod-ficha-centro { min-width: 0; display: flex; flex-direction: column; gap: 1rem; }
+.prod-ficha-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+.prod-ficha-lado { display: flex; flex-direction: column; gap: .8rem; min-width: 0; }
+.prod-ficha-lado .prod-ficha-acciones { justify-content: flex-end; }
+.prod-ficha-lado .prod-balanza { background: color-mix(in srgb, var(--text-color) 4%, transparent); }
+#prod-ficha-kpis[hidden], #prod-ficha-balanza[hidden] { display: none !important; }
+@media (max-width: 1199.98px) {
+    .prod-ficha-cuerpo { grid-template-columns: 240px minmax(0, 1fr); }
+    .prod-ficha-lado { grid-column: 1 / -1; flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+    .prod-ficha-lado .prod-balanza { flex: 1 1 280px; max-width: 360px; }
+    .prod-ficha-lado .prod-ficha-acciones { order: 2; margin-left: auto; }
+}
+@media (max-width: 767.98px) {
+    .prod-ficha-cuerpo, #prod-perfil:not(.con-producto) .prod-ficha-cuerpo { grid-template-columns: minmax(0, 1fr); }
+    .prod-ficha-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+}
 .prod-ficha-datos { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: .85rem; }
-.prod-bolsa { position: relative; flex: none; width: 230px; min-height: 250px; border-radius: 18px; overflow: hidden; --brillo: #9fd3ff; }
+.prod-bolsa { position: relative; flex: none; width: 100%; min-height: 380px; border-radius: 18px; overflow: hidden; --brillo: #9fd3ff; }
 .prod-bolsa-brillo {
     position: absolute; inset: 8% 6%; border-radius: 50%;
     background: radial-gradient(circle at 50% 50%, color-mix(in srgb, var(--brillo) 75%, transparent) 0%, color-mix(in srgb, var(--brillo) 25%, transparent) 38%, transparent 70%);
@@ -2921,7 +2940,7 @@ input.prod-objetivo-input:focus { outline: none; border-style: solid; border-col
 .prod-bolsa-lienzo { position: absolute; inset: 0; }
 .prod-bolsa-lienzo canvas { width: 100% !important; height: 100% !important; display: block; }
 .prod-bolsa.sin-3d .prod-bolsa-lienzo::after { content: '\F1C8'; font-family: bootstrap-icons; position: absolute; inset: 0; display: grid; place-items: center; font-size: 4rem; opacity: .5; }
-@media (max-width: 767.98px) { .prod-ficha-cuerpo { flex-direction: column !important; } .prod-bolsa { width: 100%; min-height: 220px; } }
+@media (max-width: 767.98px) { .prod-bolsa { min-height: 260px; } }
 
 /* Balanza: abajo / óptimo / arriba del objetivo */
 .prod-fila-balanza { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: var(--bento-gap, 12px); align-items: stretch; margin-bottom: 12px; }

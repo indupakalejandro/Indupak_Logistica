@@ -3,7 +3,7 @@
 // no hay archivos de modelos. Entra de escala 0 a 1 girando y después queda flotando y girando despacio.
 
 const COLORES = {
-    transparente: { color: 0xeaf4ff, opacidad: 0.38, brillo: '#9fd3ff' },
+    transparente: { color: 0xb9d3ea, opacidad: 0.55, brillo: '#9fd3ff' },
     natural: { color: 0xf3f1ea, opacidad: 0.78, brillo: '#fff3d6' },
     blanco: { color: 0xe9e9ee, opacidad: 0.97, brillo: '#ffffff' },
     negro: { color: 0x1c1c22, opacidad: 1, brillo: '#8a7dff' },
@@ -164,6 +164,12 @@ function crearVisor(host) {
         if (w && h && (renderer.domElement.width !== Math.round(w * renderer.getPixelRatio()) || renderer.domElement.height !== Math.round(h * renderer.getPixelRatio()))) {
             renderer.setSize(w, h, false); camara.aspect = w / h; camara.updateProjectionMatrix();
         }
+        // La cámara se aleja lo justo para que la bolsa entre entera (con margen para el rebote y el balanceo)
+        if (v.tam && camara.aspect) {
+            const tanMedio = Math.tan(camara.fov * Math.PI / 360);
+            const distancia = Math.max(v.tam.alto / 2 / tanMedio, v.tam.ancho / 2 / (tanMedio * camara.aspect)) * 1.32 + 0.3;
+            camara.position.z += (distancia - camara.position.z) * 0.2;
+        }
         const t = (ahora - v.t0) / 1000;
         const entrada = Math.min(1, t / 1.3);
         const escala = Math.max(0.0001, salidaElastica(entrada));
@@ -227,6 +233,7 @@ export function mostrarBolsa(host, { clave, ancho, largo, tipo = 'lisa', color =
         alphaTest: tipo === 'manija' || tipo === 'lena' ? 0.5 : 0,
     });
     if (material.alphaMap && !transparente) material.transparent = false;
+    visor.tam = { ancho: w * 2.1, alto: h * 1.05 };
     const bolsa = new THREE.Mesh(geo, material);
     visor.grupo.add(bolsa);
 

@@ -1167,18 +1167,20 @@
                             <div class="prod-bolsa-brillo"></div>
                             <div class="prod-bolsa-lienzo" id="prod-bolsa-lienzo"></div>
                         </div>
-                        <div class="prod-ficha-datos" id="prod-ficha-datos"></div>
+                        <div class="prod-ficha-centro">
+                            <div class="prod-ficha-datos" id="prod-ficha-datos"></div>
+                            <div class="hor-kpis prod-ficha-kpis" id="prod-ficha-kpis" hidden></div>
+                        </div>
+                        <div class="prod-ficha-lado">
+                            <div class="prod-ficha-acciones" id="prod-ficha-acciones"></div>
+                            <div class="card prod-balanza" id="prod-ficha-balanza" hidden></div>
+                        </div>
                     </div>
                 </div>
                 <div id="prod-ficha-extra" hidden>
-                    <div class="prod-fila-balanza mb-3">
-                        <div class="card prod-balanza" id="prod-ficha-balanza"></div>
-                        <div class="hor-kpis" id="prod-ficha-kpis"></div>
-                    </div>
                     <div id="prod-ficha-historial"></div>
                 </div>
             </div>
-
             <div id="prod-general-contenido">
 
         <div class="prod-en-curso" id="prod-en-curso" hidden></div>
@@ -1223,23 +1225,27 @@
             <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-grupos"></table></div>
         </div>
             </div><!-- /prod-general-contenido -->
-            <div id="prod-productos-lista">
-                <div class="card prod-card-grupos prod-plegable" id="prod-productos-card">
-                    <!-- Plegada por defecto: se despliega tocando el encabezado -->
-                    <div class="card-header prod-grupos-cabecera prod-plegable-cabecera" id="prod-productos-desplegar" role="button" tabindex="0" aria-expanded="false" aria-controls="prod-productos-cuerpo">
-                        <i class="bi bi-chevron-right prod-plegable-flecha"></i>
-                        <b>Todos los productos</b> <span class="badge text-bg-secondary" id="prod-productos-cuenta"></span>
-                        <small class="text-muted prod-plegable-ayuda">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
-                        <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
-                    </div>
-                    <div class="table-responsive prod-grupos-scroll" id="prod-productos-cuerpo" hidden><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
-                </div>
-            </div>
         </div><!-- /prod-vista-general -->
     </main>
 
-    <!-- Modal: nuevo producto / editar producto (solo administrador) -->
-    <div class="modal fade" id="modalProducto" tabindex="-1" aria-hidden="true">
+    <!-- Modal: todos los productos (se abre con el botón "Todos los productos" de la ficha) -->
+    <div class="modal fade" id="modalProductos" tabindex="-1" aria-labelledby="modalProductosTitulo" aria-hidden="true">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header gap-2 flex-wrap">
+                    <h5 class="modal-title" id="modalProductosTitulo"><i class="bi bi-box-seam me-2"></i>Todos los productos <span class="badge text-bg-secondary" id="prod-productos-cuenta"></span></h5>
+                    <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
+                    <button type="button" class="btn-close ms-0" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body p-0">
+                    <small class="text-muted d-block px-3 py-2">Cortes, unidades y u/h del período elegido en los filtros. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
+                    <div class="table-responsive"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: nuevo producto / editar producto (solo administrador) -->    <div class="modal fade" id="modalProducto" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog">
             <div class="modal-content">
                 <div class="modal-header">

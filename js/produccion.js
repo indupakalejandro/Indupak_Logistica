@@ -665,14 +665,11 @@ function filasProductos(lista) {
     });
 }
 let ordenProductosVisible = [];   // para pasar de producto con las flechas de la ficha
-let productosDesplegados = false;   // la tabla de todos los productos arranca plegada
 function pintarProductos(lista) {
     $('prod-btn-nuevo-producto').hidden = !esAdmin();
     const filas = ordenarFilas(filasProductos(lista), ordenes.productos);
     ordenProductosVisible = filas.map(f => f.codigo);
     $('prod-productos-cuenta').textContent = num(filas.length);
-    $('prod-productos-desplegar').setAttribute('aria-expanded', String(productosDesplegados));
-    $('prod-productos-cuerpo').hidden = !productosDesplegados;
     const th = (c, t, cl) => thOrden('productos', c, t, cl);
     $('prod-tabla-productos').innerHTML = `<thead><tr>${th('codigo', 'Código', '')}${th('medida', 'Medida', '')}${th('nombre', 'Nombre', '')}
         ${th('cortes', 'Cortes')}${th('unidades', 'Unidades')}${th('prom', 'u/h prom.')}${th('max', 'u/h máx.')}${th('min', 'u/h mín.')}
@@ -770,7 +767,7 @@ function pintarPerfil(lista = []) {
     const aplicar = () => pintarFichaAhora(lista);
     if (cambio) {
         fichaPintada = codigo;
-        deslizar([$('prod-ficha-datos'), $('prod-ficha-extra')], aplicar, direccionFicha);
+        deslizar([$('prod-ficha-datos'), $('prod-ficha-kpis'), $('prod-ficha-balanza'), $('prod-ficha-extra')], aplicar, direccionFicha);
     } else {
         fichaPintada = codigo;
         aplicar();
@@ -800,11 +797,13 @@ function pintarFichaAhora(lista) {
             </div>
             <button type="button" class="hor-selector-flecha" data-ficha-mover="1" title="Producto siguiente de la lista" aria-label="Producto siguiente" ${codigo && posicion >= ordenProductosVisible.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-right"></i></button>
         </div>`;
-    const acciones = (admin || codigo) ? `<div class="prod-ficha-acciones">
-            ${admin && codigo ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar producto</button>' : ''}
+    // Botones arriba a la derecha (encima del reloj)
+    $('prod-ficha-acciones').innerHTML = `
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-accion="todos" title="Ver la tabla con todos los productos"><i class="bi bi-table me-1"></i>Todos los productos</button>
+            ${admin && codigo ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar</button>' : ''}
             ${admin ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="nuevo"><i class="bi bi-plus-lg me-1"></i>Nuevo</button>' : ''}
-            ${codigo ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="cerrar" title="Cerrar la ficha y volver al general"><i class="bi bi-x-lg"></i></button>' : ''}
-        </div>` : '';
+            ${codigo ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="cerrar" title="Cerrar la ficha y volver al general"><i class="bi bi-x-lg"></i></button>' : ''}`;
+    $('prod-perfil').classList.toggle('con-producto', !!codigo);
 
     // Bolsa 3D a la izquierda (solo con un producto elegido)
     const visor = $('prod-bolsa');
@@ -819,9 +818,11 @@ function pintarFichaAhora(lista) {
         $('prod-ficha-datos').innerHTML = `<div class="hor-perfil-cabecera">
             <span class="hor-avatar hor-avatar-grande prod-ficha-avatar"><i class="bi bi-box-seam"></i></span>
             <div class="hor-perfil-datos">${selector}
-                <div class="hor-perfil-info"><span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o tocá uno de la lista de abajo. Mientras tanto se ve el general.</span></div>
-            </div>${acciones}</div>`;
+                <div class="hor-perfil-info"><span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o abrí "Todos los productos". Mientras tanto se ve el general.</span></div>
+            </div></div>`;
         $('prod-ficha-extra').hidden = true;
+        $('prod-ficha-kpis').hidden = true;
+        $('prod-ficha-balanza').hidden = true;
         return;
     }
 
@@ -844,7 +845,7 @@ function pintarFichaAhora(lista) {
                     dato('Operarios', esc(operarios.join(', '))),
                     dato('Máquinas', esc(maquinas.join(', '))),
                 ].join('')}</div>
-            </div>${acciones}
+            </div>
         </div>
         <div class="hor-perfil prod-ficha-pie">
             <div class="prod-ficha-objetivo">
@@ -863,6 +864,8 @@ function pintarFichaAhora(lista) {
         </div>`;
 
     $('prod-ficha-extra').hidden = false;
+    $('prod-ficha-kpis').hidden = false;
+    $('prod-ficha-balanza').hidden = false;
     pintarBalanza($('prod-ficha-balanza'), lista.filter(t => t.codigo === codigo), 'Este producto en el período elegido');
     $('prod-ficha-kpis').innerHTML = `
         ${kpi('Promedio por hora', e.prom ? `${num(e.prom)} u/h` : '—', e.prom ? `≈ ${num(e.prom * HORAS_TURNO)} por turno de ${HORAS_TURNO} h` : '')}
@@ -1351,19 +1354,25 @@ function iniciarUnaVez() {
     });
     $('prod-rend-filtro').addEventListener('change', renderPronto);
     $('prod-rend-sin-justificar').addEventListener('change', renderPronto);
-    $('prod-btn-nuevo-producto').addEventListener('click', () => abrirProducto(null));
+    $('prod-btn-nuevo-producto').addEventListener('click', () => { bootstrap.Modal.getInstance($('modalProductos'))?.hide(); abrirProducto(null); });
     $('prod-producto-guardar').addEventListener('click', guardarProducto);
     $('prod-producto-eliminar').addEventListener('click', eliminarProducto);
     $('prod-btn-filtros').addEventListener('click', () => { $('prod-filtros').hidden = !$('prod-filtros').hidden; pintarResumenFiltros(); });
-    const desplegarProductos = e => {
-        if (e.target.closest('button, .prod-modo')) return;   // "Nuevo producto" no pliega
-        if (e.type === 'keydown' && e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        productosDesplegados = !productosDesplegados;
-        render();
-    };
-    $('prod-productos-desplegar').addEventListener('click', desplegarProductos);
-    $('prod-productos-desplegar').addEventListener('keydown', desplegarProductos);
+    // Ventana "Todos los productos": ordenar y elegir un producto (la ventana se cierra y se abre su ficha)
+    $('modalProductos').addEventListener('click', e => {
+        const orden = e.target.closest('[data-ordenar][data-tabla]');
+        if (orden) {
+            const campo = orden.dataset.ordenar, o = ordenes.productos;
+            ordenes.productos = { campo, asc: o.campo === campo ? !o.asc : CAMPOS_TEXTO.includes(campo) };
+            return render();
+        }
+        const fila = e.target.closest('[data-producto]');
+        if (!fila) return;
+        bootstrap.Modal.getInstance($('modalProductos'))?.hide();
+        elegirProducto(fila.dataset.producto, 1);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        cambiarVista('general');
+    });
     const panel = $('panel-produccion');
     panel.addEventListener('click', e => {
         const orden = e.target.closest('[data-ordenar][data-tabla]');
@@ -1393,6 +1402,7 @@ function iniciarUnaVez() {
         const accion = e.target.closest('#prod-perfil [data-accion]')?.dataset.accion;
         if (accion === 'editar') return abrirProducto(perfilAbierto);
         if (accion === 'nuevo') return abrirProducto(null);
+        if (accion === 'todos') return bootstrap.Modal.getOrCreateInstance($('modalProductos')).show();
         if (accion === 'cerrar') { perfilAbierto = null; return render(); }
         if (accion === 'automatico') return fijarObjetivoManual(null);
     });

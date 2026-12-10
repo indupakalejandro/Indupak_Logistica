@@ -1662,7 +1662,7 @@
 
         /* ── Control Horario y Personal ────────────────────────────── */
         /* Las ventanas de certificados se agregan fuera del panel, por eso también llevan los colores. */
-        #panel-horarios, #modalAdjuntos, #modalFaltaJustificada {
+        #panel-horarios, #modalAdjuntos, #modalFaltaJustificada, #prod-vista-productos {
             --hor-presente: #4ade80;
             --hor-tolerancia: #bef264;
             --hor-tarde: #fbbf24;
@@ -1678,7 +1678,7 @@
             --hor-texto-activo: #1b1030;
             color-scheme: dark;
         }
-        body.light-mode #panel-horarios, body.light-mode #modalAdjuntos, body.light-mode #modalFaltaJustificada {
+        body.light-mode #panel-horarios, body.light-mode #modalAdjuntos, body.light-mode #modalFaltaJustificada, body.light-mode #prod-vista-productos {
             --hor-presente: #15803d;
             --hor-tolerancia: #4d7c0f;
             --hor-tarde: #a16207;
@@ -2862,12 +2862,22 @@ tr.prod-fila-record > td { background: rgba(245,197,66,.10); }
 .prod-just { min-width: 200px; font-size: .8rem; }
 .prod-just-texto { font-size: .8rem; opacity: .85; }
 /* Perfil de producto */
-.prod-perfil-cab { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-.prod-perfil-cab h5 { margin: 0; }
-.prod-kpi.prod-kpi-objetivo { border-color: var(--accent-color); grid-column: span 2; }
-.prod-objetivo-editar .btn-outline-primary { color: var(--accent-color); border-color: var(--accent-color); }
-.prod-objetivo-editar { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
-.prod-objetivo-editar input { width: 90px; }
+/* Ficha del producto: mismo diseño que la ficha del personal */
+.prod-fila-producto.prod-fila-elegida > td { background: color-mix(in srgb, var(--accent-color) 18%, transparent) !important; }
+.prod-ficha-avatar { font-size: 1.05rem; letter-spacing: .02em; }
+.prod-ficha-avatar .bi { font-size: 1.5rem; opacity: .7; }
+.prod-ficha-nombre { cursor: pointer; }
+.prod-ficha-acciones { display: flex; gap: 6px; flex-wrap: wrap; align-items: flex-start; }
+.prod-ficha-acciones .btn-outline-primary { color: var(--accent-color); border-color: var(--accent-color); }
+.prod-ficha-pie { gap: 2.5rem; }
+.prod-ficha-objetivo { display: flex; flex-direction: column; gap: 0.15rem; }
+.prod-ficha-objetivo > small { font-size: 0.74rem; color: var(--hor-suave); }
+.prod-ficha-objetivo-fila { display: flex; align-items: center; gap: 0.5rem; }
+.prod-objetivo-input { font-size: 2rem; font-weight: 700; line-height: 1.1; color: var(--accent-color); font-variant-numeric: tabular-nums; }
+input.prod-objetivo-input { width: 5.5ch; background: transparent; border: 1px dashed var(--hor-linea); border-radius: 10px; padding: 0 .3rem; }
+input.prod-objetivo-input:hover { border-color: var(--accent-color); }
+input.prod-objetivo-input:focus { outline: none; border-style: solid; border-color: var(--accent-color); background: color-mix(in srgb, var(--accent-color) 10%, transparent); }
+.prod-ficha-unidad { color: var(--hor-suave); font-weight: 600; }
 @media (max-width: 600px) {
     .prod-filtros-grilla .prod-buscar { grid-column: span 1; }
     .prod-kpi-valor { font-size: 1.2rem; }

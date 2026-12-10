@@ -7,7 +7,7 @@
 //  Los descansos fichados que caen en el medio se descuentan o no, según el interruptor "Descontar descansos".
 // Peso por unidad (g) = ancho(cm) × largo(cm) × espesor(micrones) × densidad 0,92 × 0,0002.
 import { state } from './state.js';
-import { getUserCollection, doc, setDoc, updateDoc, deleteDoc, onSnapshot } from './firebase.js';
+import { getUserCollection, doc, setDoc, updateDoc, deleteDoc, onSnapshot, writeBatch } from './firebase.js';
 import { showNotification, showAlert, showConfirm } from './ui.js';
 
 const DENSIDAD = 0.92;
@@ -191,8 +191,16 @@ function leerFiltros() {
     return {
         desde: $('prod-desde').value, hasta: $('prod-hasta').value,
         maquina: $('prod-maquina').value, turno: $('prod-turno').value, operario: $('prod-operario').value,
-        buscar: normalizar($('prod-buscar').value).replace(/\s+/g, '').replace(/[×*]/g, 'x').replace(/,/g, '.'),
+        buscar: textoBusqueda(),
     };
+}
+// El código o la medida se buscan con la lupa de arriba (el buscador general).
+// Si se eligió un producto de la lista desplegable ("1045 · 30×40×60 · nombre"), vale solo el código.
+function textoBusqueda() {
+    const valor = state.currentActivePanel === 'produccion' ? state.elements.buscador?.value || '' : '';
+    const elegido = valor.match(/^\s*(\d{4})\s*·/);
+    if (elegido) return elegido[1];
+    return normalizar(valor).replace(/\s+/g, '').replace(/[×*]/g, 'x').replace(/,/g, '.');
 }
 function coincideBusqueda(t, q) {
     if (!q) return true;
@@ -572,10 +580,11 @@ function calcularObjetivos() {
 
 // El objetivo vigente se guarda en el producto para que lo vea la web de carga (lo hace la PC del administrador).
 const objetivoGuardado = new Map();   // código -> lo último que se mandó a guardar
+const productosBorrados = new Set();  // borrados en esta sesión: no se vuelven a crear mientras llegan los cambios
 function sincronizarObjetivos() {
     if (!esAdmin() || !cargado || !productosLeidos || !state.asistenciaCargada) return;
     for (const [codigo, obj] of objetivosCalc) {
-        if (!/^\d{4}$/.test(codigo)) continue;
+        if (!/^\d{4}$/.test(codigo) || productosBorrados.has(codigo)) continue;
         const deseado = obj ? {
             uh: Math.round(obj.uh), modo: obj.modo,
             ...(obj.ref ? { ms: obj.ref.ms, operario: obj.ref.operario, maquina: obj.ref.maquina, registroId: obj.ref.id } : {}),
@@ -632,15 +641,15 @@ function thOrden(tabla, campo, texto, clase = 'text-end') {
 const CAMPOS_TEXTO = ['codigo', 'nombre', 'medida', 'operario', 'maquina', 'nombreGrupo'];
 
 // ---------- Vista Productos ----------
+// Todos los productos: los cargados en el catálogo y los que aparecen en algún trabajo.
+const todosLosCodigos = () => [...new Set([...trabajos.map(t => t.codigo), ...productosDocs.keys()])].filter(c => c && !productosBorrados.has(c));
+const textoProducto = codigo => [codigo, textoMedida(medidaProducto(codigo)), nombreProducto(codigo)].filter(x => x && x !== '—').join(' · ');
 function filasProductos(lista) {
     const porCodigo = new Map();
     for (const t of lista) { if (!porCodigo.has(t.codigo)) porCodigo.set(t.codigo, []); porCodigo.get(t.codigo).push(t); }
-    const codigos = new Set(porCodigo.keys());
-    if ($('prod-productos-todos').checked) {
-        const q = leerFiltros().buscar;
-        for (const c of productosDocs.keys()) if (!q || c.startsWith(q) || claveMedida(medidaProducto(c)).startsWith(q)) codigos.add(c);
-    }
-    return [...codigos].map(codigo => {
+    const q = leerFiltros().buscar;
+    const codigos = todosLosCodigos().filter(c => coincideBusqueda({ codigo: c, m: medidaProducto(c), medida: '' }, q));
+    return codigos.map(codigo => {
         const ts = porCodigo.get(codigo) || [];
         const e = estadisticasUh(ts);
         const obj = objetivosCalc.get(codigo) || null;
@@ -654,14 +663,16 @@ function filasProductos(lista) {
         };
     });
 }
+let ordenProductosVisible = [];   // para pasar de producto con las flechas de la ficha
 function pintarProductos(lista) {
     $('prod-btn-nuevo-producto').hidden = !esAdmin();
     const filas = ordenarFilas(filasProductos(lista), ordenes.productos);
+    ordenProductosVisible = filas.map(f => f.codigo);
     const th = (c, t, cl) => thOrden('productos', c, t, cl);
     $('prod-tabla-productos').innerHTML = `<thead><tr>${th('codigo', 'Código', '')}${th('medida', 'Medida', '')}${th('nombre', 'Nombre', '')}
         ${th('cortes', 'Cortes')}${th('unidades', 'Unidades')}${th('prom', 'u/h prom.')}${th('max', 'u/h máx.')}${th('min', 'u/h mín.')}
         ${th('obj', 'Objetivo u/h')}${th('obj8', `Objetivo ${HORAS_TURNO} h`)}${th('rend', 'Rend. prom.')}${th('nOperarios', 'Operarios')}${th('ultimo', 'Último corte')}</tr></thead>
-        <tbody>${filas.map(f => `<tr class="prod-fila-producto" data-producto="${esc(f.codigo)}">
+        <tbody>${filas.map(f => `<tr class="prod-fila-producto${f.codigo === perfilAbierto ? ' prod-fila-elegida' : ''}" data-producto="${esc(f.codigo)}">
             <td><b>${esc(f.codigo)}</b></td><td>${textoMedida(f.m)}</td><td class="text-muted">${esc(f.nombre)}</td>
             <td class="text-end">${num(f.cortes)}</td><td class="text-end">${num(f.unidades)}</td>
             <td class="text-end"><b>${num(f.prom)}</b></td>
@@ -671,67 +682,93 @@ function pintarProductos(lista) {
             <td class="text-end">${f.rend !== null ? chipNivel(nivelDe(f.rend), f.rend) : '—'}</td>
             <td class="text-end" title="${esc(f.operarios.join(', '))}">${num(f.nOperarios)}</td>
             <td class="text-end text-muted">${fechaCorta(f.ultimo)}</td></tr>`).join('')
-            || '<tr><td colspan="13" class="text-muted">No hay productos con cortes en este filtro.</td></tr>'}</tbody>`;
+            || '<tr><td colspan="13" class="text-muted">No hay productos que coincidan con la búsqueda.</td></tr>'}</tbody>`;
 }
 
-// ---------- Perfil de un producto (toda su historia, sin los filtros) ----------
-function filasAgrupadas(ts, clave, objetivo) {
-    const grupos = new Map();
-    for (const t of ts) { if (!grupos.has(t[clave])) grupos.set(t[clave], []); grupos.get(t[clave]).push(t); }
-    return [...grupos.entries()].map(([nombre, lista]) => {
-        const e = estadisticasUh(lista);
-        return { nombreGrupo: nombre, cortes: e.cortes, unidades: e.unidades, uh: e.prom, max: e.max?.calc.uhObj ?? null,
-            vsObj: objetivo && e.prom ? e.prom / objetivo * 100 : null, rend: e.rendProm, ultimo: e.ultimo };
-    });
-}
-function tablaAgrupada(tabla, titulo, filas) {
-    const th = (c, t, cl) => thOrden(tabla, c, t, cl);
-    return `<div class="card"><div class="card-header">${titulo}</div><div class="table-responsive"><table class="table table-sm table-hover mb-0 prod-tabla">
-        <thead><tr>${th('nombreGrupo', titulo.replace('Por ', '').replace(/^./, c => c.toUpperCase()), '')}${th('cortes', 'Cortes')}${th('unidades', 'Unidades')}${th('uh', 'u/h prom.')}${th('max', 'u/h máx.')}${th('vsObj', '% del objetivo')}${th('rend', 'Rend. prom.')}${th('ultimo', 'Último')}</tr></thead>
-        <tbody>${ordenarFilas(filas, ordenes[tabla]).map(f => `<tr><td>${esc(f.nombreGrupo)}</td><td class="text-end">${num(f.cortes)}</td><td class="text-end">${num(f.unidades)}</td>
-            <td class="text-end"><b>${num(f.uh)}</b></td><td class="text-end">${num(f.max)}</td>
-            <td class="text-end">${f.vsObj !== null ? `${num(f.vsObj)} %` : '—'}</td><td class="text-end">${f.rend !== null ? chipNivel(nivelDe(f.rend), f.rend) : '—'}</td>
-            <td class="text-end text-muted">${fechaCorta(f.ultimo)}</td></tr>`).join('') || '<tr><td colspan="8" class="text-muted">Sin cortes.</td></tr>'}</tbody></table></div></div>`;
-}
+// ---------- Ficha de un producto (toda su historia, sin los filtros) ----------
+// Mismo diseño que la ficha del personal. Sin producto elegido se ve el esqueleto vacío.
 function pintarPerfil() {
     const codigo = perfilAbierto;
-    const ts = trabajos.filter(t => t.codigo === codigo);
-    const e = estadisticasUh(ts);
-    const obj = objetivosCalc.get(codigo) || null;
-    const m = medidaProducto(codigo);
-    const p = productosDocs.get(codigo) || {};
     const admin = esAdmin();
+    const ts = codigo ? trabajos.filter(t => t.codigo === codigo) : [];
+    const e = estadisticasUh(ts);
+    const obj = codigo ? objetivosCalc.get(codigo) || null : null;
+    const m = codigo ? medidaProducto(codigo) : null;
+    const p = codigo ? productosDocs.get(codigo) || {} : {};
     const quienCuando = t => t ? `${esc(t.operario)} · ${esc(t.maquina)} · ${fechaCorta(t.ms)}` : '';
-    const notaObjetivo = !obj ? 'Todavía sin cortes con tiempo medido.'
-        : obj.modo === 'M' ? `Puesto a mano el ${fechaCorta(obj.desde)}.` : `Récord: ${quienCuando(obj.ref)}`;
+    const dato = (etiqueta, valor) => `<span><small>${etiqueta}</small>${valor || '—'}</span>`;
+    const kpi = (titulo, valor, nota = '', color = '') => `<div class="hor-kpi"${color ? ` style="--kpi:${color}"` : ''}><span>${titulo}</span><strong>${valor}</strong>${nota ? `<small>${nota}</small>` : ''}</div>`;
+    const operarios = [...new Set(ts.map(t => t.operario))];
+    const maquinas = [...new Set(ts.map(t => t.maquina))];
     const niveles = ['record', 'verde', 'amarillo', 'rojo'].map(n => [n, ts.filter(t => t.rend?.nivel === n).length]);
-    const tile = (titulo, valor, nota = '', clase = '') => `<div class="prod-kpi ${clase}"><div class="prod-kpi-titulo">${titulo}</div><div class="prod-kpi-valor">${valor}</div>${nota ? `<div class="prod-kpi-nota">${nota}</div>` : ''}</div>`;
+    const posicion = codigo ? ordenProductosVisible.indexOf(codigo) : -1;
+
+    const notaObjetivo = !codigo ? 'Elegí un producto para ver su objetivo.'
+        : !obj ? 'Todavía sin cortes con tiempo medido: escribí uno para fijarlo a mano.'
+        : obj.modo === 'M' ? `Puesto a mano el ${fechaCorta(obj.desde)}.`
+        : p.objetivoManual ? `Un corte superó el objetivo puesto a mano: ${quienCuando(obj.ref)}.`
+        : `Récord: ${quienCuando(obj.ref)}.`;
+    const valorObjetivo = obj ? Math.round(obj.uh) : '';
+    const objetivoHtml = admin && codigo
+        ? `<input type="text" inputmode="numeric" id="prod-objetivo-manual" class="prod-objetivo-input" value="${esc(valorObjetivo)}" placeholder="—" data-valor="${esc(valorObjetivo)}" title="Escribí el objetivo y apretá Enter: pasa a ser M (puesto a mano)" aria-label="Objetivo por hora">`
+        : `<strong class="prod-objetivo-input">${obj ? num(obj.uh) : '—'}</strong>`;
+
     $('prod-perfil').innerHTML = `
-        <div class="prod-perfil-cab">
-            <button type="button" class="btn btn-sm btn-outline-secondary" data-accion="volver"><i class="bi bi-arrow-left me-1"></i>Productos</button>
-            <h5>Cód ${esc(codigo)} · ${textoMedida(m)}${p.nombre ? ` <small class="text-muted">· ${esc(p.nombre)}</small>` : ''}</h5>
-            ${admin ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar producto</button>' : ''}
-            <small class="text-muted ms-auto">Toda la historia del producto (no usa los filtros). u/h con los descansos fichados descontados.</small>
+    <div class="card hor-operario-card prod-ficha mb-3">
+        <div class="card-body hor-operario-card-body">
+            <div class="hor-perfil-cabecera">
+                <span class="hor-avatar hor-avatar-grande prod-ficha-avatar">${codigo ? esc(codigo) : '<i class="bi bi-box-seam"></i>'}</span>
+                <div class="hor-perfil-datos">
+                    <div class="hor-selector-operario">
+                        <button type="button" class="hor-selector-flecha" data-ficha-mover="-1" title="Producto anterior de la lista" aria-label="Producto anterior" ${posicion <= 0 && codigo ? 'disabled' : ''}><i class="bi bi-chevron-left"></i></button>
+                        <div class="hor-selector-nombre prod-ficha-nombre" data-ficha-buscar title="Buscar un producto con la lupa">
+                            <h4>${codigo ? `${textoMedida(m)}${p.nombre ? ` · ${esc(p.nombre)}` : ''}` : 'Elegí un producto'}</h4>
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                        </div>
+                        <button type="button" class="hor-selector-flecha" data-ficha-mover="1" title="Producto siguiente de la lista" aria-label="Producto siguiente" ${codigo && posicion >= ordenProductosVisible.length - 1 ? 'disabled' : ''}><i class="bi bi-chevron-right"></i></button>
+                    </div>
+                    <div class="hor-perfil-info">${codigo ? [
+                        dato('Código', esc(codigo)),
+                        dato('Medida', textoMedida(m)),
+                        dato('Origen', p.origen === 'manual' ? 'Cargado a mano' : productosDocs.has(codigo) ? 'Lo creó la carga' : 'Solo en trabajos'),
+                        dato('Operarios', esc(operarios.join(', '))),
+                        dato('Máquinas', esc(maquinas.join(', '))),
+                    ].join('') : '<span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o tocá uno de la lista de abajo.</span>'}</div>
+                </div>
+                ${admin ? `<div class="prod-ficha-acciones">
+                    ${codigo ? '<button type="button" class="btn btn-sm btn-outline-primary" data-accion="editar"><i class="bi bi-pencil me-1"></i>Editar producto</button>' : ''}
+                    <button type="button" class="btn btn-sm btn-outline-secondary" data-accion="nuevo"><i class="bi bi-plus-lg me-1"></i>Nuevo</button>
+                </div>` : ''}
+            </div>
+            <div class="hor-perfil prod-ficha-pie">
+                <div class="prod-ficha-objetivo">
+                    <small>Objetivo por hora ${chipModo(obj?.modo)}</small>
+                    <div class="prod-ficha-objetivo-fila">
+                        ${objetivoHtml}<span class="prod-ficha-unidad">u/h</span>
+                        ${admin && p.objetivoManual ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="automatico" title="Vuelve al objetivo automático: el máximo que se cortó"><i class="bi bi-arrow-counterclockwise me-1"></i>Restablecer</button>' : ''}
+                    </div>
+                    <small>${esc(notaObjetivo)}</small>
+                </div>
+                <div class="prod-ficha-objetivo">
+                    <small>Objetivo del turno de ${HORAS_TURNO} h</small>
+                    <div class="prod-ficha-objetivo-fila"><strong class="prod-objetivo-input">${obj ? num(obj.uh * HORAS_TURNO) : '—'}</strong><span class="prod-ficha-unidad">u</span></div>
+                    <small>objetivo por hora × ${HORAS_TURNO}</small>
+                </div>
+            </div>
         </div>
-        <div class="prod-kpis">
-            ${tile(`Objetivo por hora ${chipModo(obj?.modo)}`, obj ? `${num(obj.uh)} <small>u/h</small>` : '—', esc(notaObjetivo) + (admin ? `
-                <div class="prod-objetivo-editar"><input type="text" inputmode="numeric" class="form-control form-control-sm" id="prod-objetivo-manual" placeholder="u/h" value="${p.objetivoManual ? esc(p.objetivoManual) : ''}">
-                <button type="button" class="btn btn-sm btn-outline-primary" data-accion="fijar">Fijar a mano</button>
-                ${p.objetivoManual ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-accion="automatico">Automático</button>' : ''}</div>` : ''), 'prod-kpi-objetivo')}
-            ${tile(`Objetivo turno ${HORAS_TURNO} h`, obj ? num(obj.uh * HORAS_TURNO) : '—', `objetivo por hora × ${HORAS_TURNO}`)}
-            ${tile('Promedio por hora', e.prom ? `${num(e.prom)} <small>u/h</small>` : '—', e.prom ? `≈ ${num(e.prom * HORAS_TURNO)} por turno de ${HORAS_TURNO} h` : '')}
-            ${tile('Máximo', e.max ? `${num(e.max.calc.uhObj)} <small>u/h</small>` : '—', quienCuando(e.max))}
-            ${tile('Mínimo', e.min ? `${num(e.min.calc.uhObj)} <small>u/h</small>` : '—', quienCuando(e.min))}
-            ${tile('Veces cortado', num(e.cortes), e.cortes ? `primera ${fechaCorta(e.primero)} · última ${fechaCorta(e.ultimo)}` : '')}
-            ${tile('Unidades', num(e.unidades), e.kg ? `${num(e.kg)} kg · scrap ${num(e.scrap / e.kg * 100, 1)} %` : '')}
-            ${tile('Rendimientos', niveles.map(([n, c]) => `${chipNivel(n)} ${c}`).join(' '), e.rendProm !== null ? `promedio ${num(e.rendProm)} % del objetivo de cada momento` : '')}
-        </div>
-        <div class="prod-tablas-chicas">
-            ${tablaAgrupada('perfOp', 'Por operario', filasAgrupadas(ts, 'operario', obj?.uh))}
-            ${tablaAgrupada('perfMaq', 'Por máquina', filasAgrupadas(ts, 'maquina', obj?.uh))}
-        </div>
-        <div class="card prod-card-grupos"><div class="card-header">Cada vez que se cortó</div>
-            <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla">${tablaTrabajos('perfHist', filasTrabajos(ts, []), false)}</table></div></div>`;
+    </div>
+    <div class="hor-kpis mb-3">
+        ${kpi('Promedio por hora', e.prom ? `${num(e.prom)} u/h` : '—', e.prom ? `≈ ${num(e.prom * HORAS_TURNO)} por turno de ${HORAS_TURNO} h` : '')}
+        ${kpi('Máximo', e.max ? `${num(e.max.calc.uhObj)} u/h` : '—', quienCuando(e.max), '#f5c542')}
+        ${kpi('Mínimo', e.min ? `${num(e.min.calc.uhObj)} u/h` : '—', quienCuando(e.min), '#ff8a8a')}
+        ${kpi('Veces cortado', num(e.cortes), e.cortes ? `primera ${fechaCorta(e.primero)} · última ${fechaCorta(e.ultimo)}` : '')}
+        ${kpi('Unidades', num(e.unidades), e.kg ? `${num(e.kg)} kg · scrap ${num(e.scrap / e.kg * 100, 1)} %` : '')}
+        ${kpi('Rendimiento promedio', e.rendProm !== null ? `${num(e.rendProm)} %` : '—', niveles.map(([n, c]) => `${chipNivel(n)} ${c}`).join(' '))}
+    </div>
+    <div class="card prod-card-grupos mb-3"><div class="card-header prod-grupos-cabecera"><b>Cada vez que se cortó</b><small class="text-muted ms-auto">Toda la historia del producto (no usa los filtros). u/h con los descansos fichados descontados.</small></div>
+        <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla">${codigo
+            ? tablaTrabajos('perfHist', filasTrabajos(ts, enCurso.filter(t => t.codigo === codigo)), false)
+            : '<tbody><tr><td class="text-muted">Elegí un producto para ver cada corte con su operario, máquina y rendimiento.</td></tr></tbody>'}</table></div></div>`;
 }
 
 // ---------- Vista Trabajos y rendimiento ----------
@@ -827,7 +864,9 @@ const leerNumeroPanel = v => { const s = String(v ?? '').trim(); if (!s) return 
 async function fijarObjetivoManual(valor) {
     const codigo = perfilAbierto;
     if (!esAdmin() || !codigo) return;
-    if (valor !== null && (!Number.isFinite(valor) || valor <= 0 || valor > 100000)) return showAlert('Escribí el objetivo en unidades por hora (un número mayor a 0).', 'danger');
+    if (valor !== null && (!Number.isFinite(valor) || valor <= 0 || valor > 100000)) { render(); return showAlert('Escribí el objetivo en unidades por hora (un número mayor a 0).', 'danger'); }
+    const actual = objetivosCalc.get(codigo);
+    if (valor !== null && actual && Math.round(valor) === Math.round(actual.uh) && actual.modo === 'M') return;
     const datos = valor === null ? { objetivoManual: null, objetivoManualEn: null } : { objetivoManual: Math.round(valor), objetivoManualEn: Date.now() };
     if (!productosDocs.has(codigo)) {
         const m = medidaProducto(codigo);
@@ -854,7 +893,40 @@ function abrirProducto(codigo = null) {
     $('prod-producto-largo').value = m ? String(m.largo).replace('.', ',') : '';
     $('prod-producto-espesor').value = m ? String(m.espesor).replace('.', ',') : '';
     $('prod-producto-objetivo').value = p.objetivoManual || '';
+    $('prod-producto-eliminar').hidden = !codigo;
     bootstrap.Modal.getOrCreateInstance($('modalProducto')).show();
+}
+// Borra el producto del catálogo y, si tiene, todos sus trabajos registrados (si no, volvería a aparecer por ellos).
+function eliminarProducto() {
+    const codigo = productoEditando;
+    if (!esAdmin() || !codigo) return;
+    const abiertos = enCurso.filter(t => t.codigo === codigo);
+    if (abiertos.length) return showAlert(`No se puede eliminar: hay ${abiertos.length === 1 ? 'un trabajo abierto' : `${abiertos.length} trabajos abiertos`} con el código ${esc(codigo)} (${abiertos.map(t => esc(t.maquina)).join(', ')}). Cerralos o borralos primero.`, 'danger');
+    const ids = registros.filter(r => String(r.codigo) === codigo).map(r => r.id);
+    const unidades = registros.filter(r => String(r.codigo) === codigo).reduce((s, r) => s + (Number(r.unidades_producidas) || 0), 0);
+    bootstrap.Modal.getInstance($('modalProducto'))?.hide();
+    showConfirm(`¿Eliminar definitivamente el producto <b>${esc(codigo)}</b> (${textoMedida(medidaProducto(codigo))})?<br><br>`
+        + (ids.length ? `Se borran también sus <b>${num(ids.length)} trabajos registrados</b> (${num(unidades)} unidades): desaparecen de Producción, de los gráficos y de los rendimientos.<br><br>` : 'No tiene trabajos registrados.<br><br>')
+        + 'No se puede deshacer.', async ok => {
+        if (!ok) return;
+        productosBorrados.add(codigo);
+        try {
+            for (let i = 0; i < ids.length; i += 450) {
+                const lote = writeBatch(state.db);
+                ids.slice(i, i + 450).forEach(id => lote.delete(doc(getUserCollection('produccion'), id)));
+                await lote.commit();
+            }
+            await deleteDoc(doc(getUserCollection('produccionMedidas'), codigo));
+            objetivoGuardado.delete(codigo);
+            if (perfilAbierto === codigo) perfilAbierto = null;
+            showNotification(`Producto ${codigo} eliminado${ids.length ? ` con sus ${num(ids.length)} trabajos` : ''}.`, 'success');
+            render();
+        } catch (e) {
+            productosBorrados.delete(codigo);
+            console.error('No se pudo eliminar el producto:', e);
+            showAlert('No se pudo eliminar el producto. Revisá la conexión.', 'danger');
+        }
+    });
 }
 async function guardarProducto() {
     if (!esAdmin()) return;
@@ -882,6 +954,36 @@ async function guardarProducto() {
         console.error('No se pudo guardar el producto:', e);
         showAlert('No se pudo guardar. Revisá la conexión.', 'danger');
     }
+}
+
+// La lupa de arriba ofrece la lista desplegable de productos (en la vista Productos).
+function actualizarListaBuscador() {
+    const buscador = state.elements.buscador;
+    if (!buscador) return;
+    let lista = $('prod-lista-productos');
+    if (!lista) { lista = document.createElement('datalist'); lista.id = 'prod-lista-productos'; document.body.appendChild(lista); }
+    if (state.currentActivePanel !== 'produccion') return;
+    if (vista !== 'productos') { buscador.removeAttribute('list'); buscador.placeholder = 'Código o medida (ej: 1045 o 45x60)'; return; }
+    const opciones = todosLosCodigos().sort((a, b) => a.localeCompare(b, 'es', { numeric: true })).map(c => `<option value="${esc(textoProducto(c))} ·"></option>`).join('');
+    if (lista.dataset.firma !== opciones) { lista.innerHTML = opciones; lista.dataset.firma = opciones; }
+    buscador.setAttribute('list', 'prod-lista-productos');
+    buscador.placeholder = 'Código o medida del producto…';
+}
+// Con la lupa: si lo escrito es un producto (elegido de la lista o un código completo), se abre su ficha.
+function elegirDesdeBuscador(forzar = false) {
+    if (state.currentActivePanel !== 'produccion' || vista !== 'productos') return;
+    const valor = state.elements.buscador?.value || '';
+    const codigos = todosLosCodigos();
+    let codigo = valor.match(/^\s*(\d{4})\s*·/)?.[1] || (/^\s*\d{4}\s*$/.test(valor) ? valor.trim() : null);
+    if (!codigo && forzar) codigo = ordenProductosVisible[0] || null;
+    if (codigo && codigos.includes(codigo) && codigo !== perfilAbierto) { perfilAbierto = codigo; renderPronto(); }
+}
+function moverFicha(paso) {
+    const lista = ordenProductosVisible;
+    if (!lista.length) return;
+    const i = lista.indexOf(perfilAbierto);
+    perfilAbierto = lista[i < 0 ? (paso > 0 ? 0 : lista.length - 1) : Math.min(lista.length - 1, Math.max(0, i + paso))];
+    render();
 }
 
 function cambiarVista(nueva) {
@@ -920,10 +1022,11 @@ function render() {
     $('prod-estado').textContent = registros.length
         ? `${num(lista.length)} de ${num(trabajos.length)} trabajos. Las horas van del inicio al cierre de cada trabajo${descontarDescansos() ? ', sin los descansos fichados' : ', con los descansos incluidos'}.`
         : 'Todavía no hay registros de producción. Se cargan desde la web de carga (produccion.html).';
+    actualizarListaBuscador();
     if (vista === 'productos') {
-        $('prod-productos-lista').hidden = !!perfilAbierto;
-        $('prod-perfil').hidden = !perfilAbierto;
-        if (perfilAbierto) pintarPerfil(); else pintarProductos(lista);
+        if (perfilAbierto && !todosLosCodigos().includes(perfilAbierto)) perfilAbierto = null;
+        pintarProductos(lista);
+        pintarPerfil();
         return;
     }
     if (vista === 'trabajos') return pintarVistaTrabajos(lista);
@@ -1101,7 +1204,9 @@ function iniciarUnaVez() {
     ['prod-desde', 'prod-hasta'].forEach(id => $(id).addEventListener('change', () => { $('prod-periodo').value = ''; renderPronto(); }));
     $('prod-periodo').addEventListener('change', e => { fijarPeriodo(e.target.value); renderPronto(); });
     ['prod-maquina', 'prod-turno', 'prod-operario', 'prod-agrupar', 'prod-varias-maquinas'].forEach(id => $(id).addEventListener('change', () => { grupoAbierto = null; renderPronto(); }));
-    $('prod-buscar').addEventListener('input', () => { grupoAbierto = null; renderPronto(); });
+    // La lupa de arriba busca por código o medida (la escucha general ya redibuja el panel).
+    state.elements.buscador?.addEventListener('input', () => { if (state.currentActivePanel === 'produccion') { grupoAbierto = null; elegirDesdeBuscador(); } });
+    state.elements.buscador?.addEventListener('keydown', e => { if (e.key === 'Enter' && state.currentActivePanel === 'produccion') elegirDesdeBuscador(true); });
     $('prod-btn-csv').addEventListener('click', exportarCsv);
     $('prod-btn-config').addEventListener('click', abrirConfig);
     $('prod-config-guardar').addEventListener('click', guardarConfig);
@@ -1118,13 +1223,13 @@ function iniciarUnaVez() {
     // Vistas, productos y trabajos
     $('prod-vistas').addEventListener('click', e => {
         const b = e.target.closest('[data-vista]');
-        if (b) { if (b.dataset.vista === 'productos' && vista === 'productos') perfilAbierto = null; cambiarVista(b.dataset.vista); }
+        if (b) cambiarVista(b.dataset.vista);
     });
-    $('prod-productos-todos').addEventListener('change', renderPronto);
     $('prod-rend-filtro').addEventListener('change', renderPronto);
     $('prod-rend-sin-justificar').addEventListener('change', renderPronto);
     $('prod-btn-nuevo-producto').addEventListener('click', () => abrirProducto(null));
     $('prod-producto-guardar').addEventListener('click', guardarProducto);
+    $('prod-producto-eliminar').addEventListener('click', eliminarProducto);
     const panel = $('panel-produccion');
     panel.addEventListener('click', e => {
         const orden = e.target.closest('[data-ordenar][data-tabla]');
@@ -1144,18 +1249,31 @@ function iniciarUnaVez() {
         if (borrar) return borrarRegistro(borrar.dataset.borrar);
         if (e.target.closest('.prod-just')) return;
         const producto = e.target.closest('[data-producto]');
-        if (producto) { e.preventDefault(); perfilAbierto = producto.dataset.producto; window.scrollTo({ top: 0 }); return cambiarVista('productos'); }
+        if (producto) { e.preventDefault(); perfilAbierto = producto.dataset.producto; window.scrollTo({ top: 0, behavior: 'smooth' }); return cambiarVista('productos'); }
+        const mover = e.target.closest('[data-ficha-mover]');
+        if (mover) return moverFicha(Number(mover.dataset.fichaMover));
+        if (e.target.closest('[data-ficha-buscar]')) {   // tocar el nombre abre la lupa
+            if (!state.isSearchMode) state.elements.searchToggleButton?.click();
+            return state.elements.buscador?.focus();
+        }
         const accion = e.target.closest('#prod-perfil [data-accion]')?.dataset.accion;
-        if (accion === 'volver') { perfilAbierto = null; return render(); }
         if (accion === 'editar') return abrirProducto(perfilAbierto);
-        if (accion === 'fijar') return fijarObjetivoManual(leerNumeroPanel($('prod-objetivo-manual').value) ?? NaN);
+        if (accion === 'nuevo') return abrirProducto(null);
         if (accion === 'automatico') return fijarObjetivoManual(null);
     });
-    panel.addEventListener('change', e => { if (e.target.matches('.prod-just')) guardarJustificacion(e.target); });
+    panel.addEventListener('change', e => {
+        if (e.target.matches('.prod-just')) guardarJustificacion(e.target);
+        else if (e.target.id === 'prod-objetivo-manual') {
+            // Escribir un número en el objetivo lo deja puesto a mano (M); vacío vuelve a como estaba.
+            const valor = leerNumeroPanel(e.target.value);
+            if (valor === null) { e.target.value = e.target.dataset.valor || ''; return; }
+            fijarObjetivoManual(valor);
+        }
+    });
     panel.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && e.target.id === 'prod-objetivo-manual') { e.target.value = e.target.dataset.valor || ''; e.target.blur(); return; }
         if (e.key !== 'Enter') return;
-        if (e.target.matches('.prod-just')) { e.preventDefault(); e.target.blur(); }
-        else if (e.target.id === 'prod-objetivo-manual') { e.preventDefault(); fijarObjetivoManual(leerNumeroPanel(e.target.value) ?? NaN); }
+        if (e.target.matches('.prod-just, #prod-objetivo-manual')) { e.preventDefault(); e.target.blur(); }
     });
     $('prod-en-curso').addEventListener('click', e => {
         const boton = e.target.closest('[data-borrar-en-curso]');

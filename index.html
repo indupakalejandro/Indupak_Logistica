@@ -1105,7 +1105,6 @@
                     <label>Máquina<select id="prod-maquina" class="form-select form-select-sm"></select></label>
                     <label>Turno<select id="prod-turno" class="form-select form-select-sm"></select></label>
                     <label>Operario<select id="prod-operario" class="form-select form-select-sm"></select></label>
-                    <label class="prod-buscar">Código o medida<input type="search" id="prod-buscar" class="form-control form-control-sm" placeholder="Ej: 1045 o 45x60"></label>
                     <div class="form-check form-switch prod-interruptor" title="Si está prendido, el tiempo de los descansos fichados que caen en medio de un trabajo no cuenta como tiempo de trabajo.">
                         <input class="form-check-input" type="checkbox" role="switch" id="prod-descanso" checked>
                         <label class="form-check-label" for="prod-descanso">Descontar descansos</label>
@@ -1126,20 +1125,18 @@
 
         <!-- ===== Vista Productos: cada código con sus estadísticas y su objetivo ===== -->
         <div id="prod-vista-productos" hidden>
+            <!-- Ficha del producto: se elige con la lupa de arriba, con las flechas o tocando uno de la lista -->
+            <div id="prod-perfil"></div>
             <div id="prod-productos-lista">
                 <div class="card prod-card-grupos">
                     <div class="card-header prod-grupos-cabecera">
-                        <b>Productos</b>
-                        <label class="form-check form-check-inline mb-0">
-                            <input type="checkbox" class="form-check-input" id="prod-productos-todos"> Incluir los que no se cortaron en el período
-                        </label>
-                        <small class="text-muted">Tocá un encabezado para ordenar y un producto para ver su perfil. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
+                        <b>Todos los productos</b>
+                        <small class="text-muted">Cortes, unidades y u/h del período elegido. Tocá un encabezado para ordenar y un producto para ver su ficha. <span class="prod-modo prod-modo-A">A</span> objetivo automático (el máximo histórico) · <span class="prod-modo prod-modo-M">M</span> puesto a mano.</small>
                         <button type="button" class="btn btn-sm btn-primary ms-auto" id="prod-btn-nuevo-producto" hidden><i class="bi bi-plus-lg me-1"></i>Nuevo producto</button>
                     </div>
                     <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-productos"></table></div>
                 </div>
             </div>
-            <div id="prod-perfil" hidden></div>
         </div>
 
         <!-- ===== Vista Trabajos: cada trabajo contra el objetivo de su producto ===== -->
@@ -1234,6 +1231,7 @@
                     <p class="small text-muted mt-2 mb-0">La web de carga completa sola la medida cuando el operario escribe este código.</p>
                 </div>
                 <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-danger btn-sm me-auto" id="prod-producto-eliminar" hidden><i class="bi bi-trash me-1"></i>Eliminar definitivamente</button>
                     <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
                     <button type="button" class="btn btn-primary btn-sm" id="prod-producto-guardar">Guardar</button>
                 </div>

@@ -509,6 +509,11 @@ function updateSearchFilterOptions(panelId) {
     if (!select) return;
 
     select.innerHTML = '';
+    // La lista desplegable de productos solo la usa Producción (la vuelve a poner al dibujarse).
+    if (state.elements.buscador) {
+        state.elements.buscador.removeAttribute('list');
+        state.elements.buscador.placeholder = 'Buscar...';
+    }
 
     if (panelId === 'insumos') {
         if (state.activeInsumosTab === 'inventario') {
@@ -551,7 +556,11 @@ function updateSearchFilterOptions(panelId) {
         select.innerHTML += '<option value="nombreOperario">Operario</option>';
         select.innerHTML += '<option value="puestoOperario">Puesto</option>';
         state.currentSearchFilter = 'nombreOperario';
-    } else if (panelId === 'termos' || panelId === 'produccion') {
+    } else if (panelId === 'produccion') {
+        select.innerHTML += '<option value="codigoMedida">Código o medida</option>';
+        state.currentSearchFilter = 'codigoMedida';
+        if (state.elements.buscador) state.elements.buscador.placeholder = 'Código o medida (ej: 1045 o 45x60)';
+    } else if (panelId === 'termos') {
         select.innerHTML += '<option value="none">Sin filtro</option>';
         state.currentSearchFilter = 'none';
     } else if (panelId === 'dashboard') {

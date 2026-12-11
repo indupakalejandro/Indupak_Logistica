@@ -402,7 +402,6 @@ function grupos(lista) {
             unidades: r.unidades, cant: ts.length, scrap: r.scrapPct ?? -1, ultimo: Math.max(...ts.map(t => t.ms)),
         };
     });
-    if ($('prod-varias-maquinas').checked) filas = filas.filter(f => f.enMaquinas > 1);
     const { campo, asc } = orden;
     filas.sort((a, b) => {
         const va = campo.startsWith('maq:') ? (a.porMaquina[campo.slice(4)]?.uh ?? -1) : a[campo];
@@ -831,10 +830,9 @@ function pintarFichaAhora(lista) {
     }
 
     if (!codigo) {
-        $('prod-ficha-datos').innerHTML = `<div class="hor-perfil-cabecera">
+        $('prod-ficha-datos').innerHTML = `<div class="hor-perfil-cabecera align-items-center">
             <span class="hor-avatar hor-avatar-grande prod-ficha-avatar"><i class="bi bi-box-seam"></i></span>
             <div class="hor-perfil-datos">${selector}
-                <div class="hor-perfil-info"><span class="text-muted">Buscalo con la lupa 🔍 de arriba (código o medida), pasá con las flechas o abrí "Todos los productos". Mientras tanto se ve el general.</span></div>
             </div></div>`;
         $('prod-ficha-extra').hidden = true;
         $('prod-ficha-kpis').hidden = true;
@@ -1162,9 +1160,8 @@ function render() {
     calcularObjetivos();
     sincronizarObjetivos();
     const lista = filtrar();
-    $('prod-estado').textContent = registros.length
-        ? `${num(lista.length)} de ${num(trabajos.length)} trabajos. Las horas van del inicio al cierre de cada trabajo${descontarDescansos() ? ', sin los descansos fichados' : ', con los descansos incluidos'}.`
-        : 'Todavía no hay registros de producción. Se cargan desde la web de carga (produccion.html).';
+    $('prod-estado').hidden = registros.length > 0;
+    if (!registros.length) $('prod-estado').textContent = 'Todavía no hay registros de producción. Se cargan desde la web de carga (produccion.html).';
     actualizarListaBuscador();
     if (vista === 'trabajos') return pintarVistaTrabajos(lista);
     // General y productos: con un producto elegido se ve su ficha; si no, el general.
@@ -1304,6 +1301,7 @@ function escuchar() {
         renderPronto();
     }, error => {
         console.error('Error leyendo producción:', error);
+        $('prod-estado').hidden = false;
         $('prod-estado').textContent = 'No se pudo leer la producción (¿falta publicar las reglas de Firestore?).';
     });
     onSnapshot(getUserCollection('produccionEnCurso'), snap => {
@@ -1347,7 +1345,7 @@ function iniciarUnaVez() {
     $('prod-periodo').value = '30';
     ['prod-desde', 'prod-hasta'].forEach(id => $(id).addEventListener('change', () => { $('prod-periodo').value = ''; renderPronto(); }));
     $('prod-periodo').addEventListener('change', e => { fijarPeriodo(e.target.value); renderPronto(); });
-    ['prod-maquina', 'prod-turno', 'prod-operario', 'prod-agrupar', 'prod-varias-maquinas'].forEach(id => $(id).addEventListener('change', () => { grupoAbierto = null; renderPronto(); }));
+    ['prod-maquina', 'prod-turno', 'prod-operario', 'prod-agrupar'].forEach(id => $(id).addEventListener('change', () => { grupoAbierto = null; renderPronto(); }));
     // La lupa de arriba busca por código o medida (la escucha general ya redibuja el panel).
     state.elements.buscador?.addEventListener('input', () => { if (state.currentActivePanel === 'produccion') { grupoAbierto = null; elegirDesdeBuscador(); } });
     state.elements.buscador?.addEventListener('keydown', e => { if (e.key === 'Enter' && state.currentActivePanel === 'produccion') elegirDesdeBuscador(true); });

@@ -1075,7 +1075,6 @@
         <div class="prod-cabecera">
             <div>
                 <h4 class="mb-0"><i class="bi bi-bar-chart me-2"></i>Producción</h4>
-                <small class="text-muted" id="prod-subtitulo">Cada registro es un trabajo que el operario abrió y cerró en la web de carga: las horas van del inicio al cierre.</small>
             </div>
             <div class="d-flex gap-2 flex-wrap">
                 <a class="btn btn-sm btn-outline-secondary" href="produccion.html" target="_blank" rel="noopener"><i class="bi bi-box-arrow-up-right me-1"></i>Web de carga</a>
@@ -1227,9 +1226,6 @@
                     <option value="codigo">código</option>
                     <option value="medida">medida</option>
                 </select></span>
-                <label class="form-check form-check-inline mb-0">
-                    <input type="checkbox" class="form-check-input" id="prod-varias-maquinas"> Solo hechos en más de una máquina
-                </label>
                 <small class="text-muted ms-auto">Tocá un encabezado para ordenar y una fila para ver cada trabajo.</small>
             </div>
             <div class="table-responsive prod-grupos-scroll"><table class="table table-sm table-hover mb-0 prod-tabla" id="prod-tabla-grupos"></table></div>
@@ -1923,6 +1919,9 @@
                     <div class="ms-auto d-flex gap-2 align-items-center flex-wrap" id="horarios-header-actions">
                         <button class="btn btn-primary btn-sm text-nowrap" id="horarios-btn-agregar-operario" onclick="horariosAbrirModalOperario()">
                             <i class="bi bi-person-plus-fill me-1"></i>Agregar operario
+                        </button>
+                        <button class="btn btn-outline-info btn-sm text-nowrap" id="horarios-btn-marcas" style="display:none;" onclick="horariosAbrirMarcasLector()" title="Todo lo que llegó del lector y qué se hizo con cada marca">
+                            <i class="bi bi-fingerprint me-1"></i>Marcas del lector
                         </button>
                         <button class="btn btn-outline-info btn-sm text-nowrap" id="horarios-btn-certificado" style="display:none;" onclick="horariosAbrirCertificado()" title="Adjuntar un certificado a uno o varios días">
                             <i class="bi bi-paperclip me-1"></i>Cargar certificado
@@ -2700,12 +2699,16 @@
                         </div>
                     </div>
                     <div class="row g-2 mb-3">
-                        <div class="col-6">
-                            <label class="form-label">Minutos Tardanza</label>
+                        <div class="col-4">
+                            <label class="form-label small" for="edit-asistencia-turno">Turno</label>
+                            <select class="form-select" id="edit-asistencia-turno" onchange="horariosProcesarLlegadaModal(true)"></select>
+                        </div>
+                        <div class="col-4">
+                            <label class="form-label small">Minutos Tardanza</label>
                             <input type="number" step="1" min="0" class="form-control" id="edit-asistencia-tarde" placeholder="0">
                         </div>
-                        <div class="col-6">
-                            <label class="form-label">Horas Extras</label>
+                        <div class="col-4">
+                            <label class="form-label small">Horas Extras</label>
                             <input type="text" inputmode="numeric" pattern="\d{1,3}(:\d{1,2})?([.,]\d+)?" class="form-control" id="edit-asistencia-extras" placeholder="0:00" title="Horas en formato 1:00">
                         </div>
                     </div>

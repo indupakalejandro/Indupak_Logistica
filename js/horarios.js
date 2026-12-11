@@ -1,5 +1,5 @@
 import { state } from './state.js';
-import { getUserCollection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, runTransaction } from './firebase.js';
+import { getUserCollection, doc, setDoc, addDoc, updateDoc, deleteDoc, onSnapshot, writeBatch, query, where, getDocs, runTransaction } from './firebase.js';
 import { showNotification, showAlert, showConfirm, parseCantidad, formatCantidad, panelHandlers, marcarBloqueListo } from './ui.js';
 import { iniciarControlReloj, relojConfirmado, ahora, ahoraMs } from './reloj.js';
 import { htmlAdjuntos, botonAdjuntos, refrescarAdjuntosAbiertos, eliminarAsistenciaConAdjuntos, prepararAdjuntos, problemaDelAdjunto } from './adjuntos.js';
@@ -210,9 +210,78 @@ function turnoParaHora(hhmm) {
         estado: demora <= 0 ? 'presente' : demora <= toleranciaMin ? 'tolerancia' : 'tarde',
         minutosTarde: demora > toleranciaMin ? demora : 0,
         minutosTolerancia: demora > 0 && demora <= toleranciaMin ? demora : 0,
+        minutosAntes: Math.max(0, -demora),
         // Pasada la medianoche, el turno noche sigue perteneciendo a la jornada del día anterior.
         esDelDiaAnterior: ahora < turno.inicioVentana
     };
+}
+
+// Turno de un registro que ya tiene su turno elegido (puede no ser el de la ventana horaria: quien entra a las
+// 12:00 para el turno Tarde viene 2 h antes, no 6 h tarde a la Mañana). Sin turno elegido, el de la hora.
+function turnoDeEntrada(hhmm, nombreTurno = '') {
+    const porHora = turnoParaHora(hhmm);
+    if (!porHora || !nombreTurno || porHora.nombre === nombreTurno) return porHora;
+    const elegido = configHorario.turnos.find(t => t.nombre === nombreTurno);
+    if (!elegido) return porHora;
+    const { jornadaHs, toleranciaMin } = configHorario;
+    const base = { ...elegido, salida: desdeMinutos(aMinutos(elegido.entrada) + jornadaHs * 60), minutosTarde: 0, minutosTolerancia: 0, minutosAntes: 0 };
+    const antes = modulo(aMinutos(elegido.entrada) - aMinutos(hhmm), 1440);
+    if (antes <= jornadaHs * 60) return { ...base, estado: 'presente', minutosAntes: antes, esDelDiaAnterior: false };
+    const demora = 1440 - antes;
+    if (demora >= jornadaHs * 60) return porHora;
+    return {
+        ...base,
+        estado: demora <= toleranciaMin ? 'tolerancia' : 'tarde',
+        minutosTarde: demora > toleranciaMin ? demora : 0,
+        minutosTolerancia: demora <= toleranciaMin ? demora : 0,
+        esDelDiaAnterior: aMinutos(hhmm) < aMinutos(elegido.entrada)
+    };
+}
+
+// Hasta cuánto antes de su turno puede entrar alguien a hacer horas extra.
+const ANTICIPO_EXTRAS_MAX_MIN = 4 * 60;
+
+// A qué turno viene quien entra a esta hora. Si llega a tiempo a un turno, es ese. Si estaría llegando tarde,
+// puede que en realidad venga antes al siguiente: se mira su turno habitual y cuál le queda más cerca.
+function elegirTurnoDeEntrada(hhmm, fecha, habitual = '') {
+    const porHora = turnoParaHora(hhmm);
+    if (!porHora || porHora.estado !== 'tarde') return porHora;
+    if (porHora.nombre === habitual && porHora.minutosTarde <= ANTICIPO_EXTRAS_MAX_MIN) return porHora;
+    const candidatos = configHorario.turnos
+        .filter(t => t.nombre !== porHora.nombre)
+        .map(t => ({ t, antes: modulo(aMinutos(t.entrada) - aMinutos(hhmm), 1440) }))
+        // Un turno que ese sábado no se trabaja no cuenta.
+        .filter(c => c.antes <= ANTICIPO_EXTRAS_MAX_MIN && reglaDelDia(fecha, c.t).tipo !== 'sabado_libre')
+        .sort((a, b) => a.antes - b.antes);
+    const elegido = candidatos.find(c => c.t.nombre === habitual) || candidatos.find(c => c.antes < porHora.minutosTarde);
+    return elegido ? turnoDeEntrada(hhmm, elegido.t.nombre) : porHora;
+}
+
+// Turno en que viene trabajando un operario: el que más hizo en los 6 días anteriores (los turnos pueden rotar
+// por semana); si no trabajó esos días, el del último día trabajado o, si no hay, el del primero posterior.
+function turnoHabitualDe(operarioId, fecha) {
+    const dias = state.asistenciaData
+        .filter(a => a.operarioId === operarioId && a.fecha !== fecha && a.entrada && esPresencia(a.estado) && !a.turnoAdicional)
+        .sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const previos = dias.filter(a => a.fecha < fecha);
+    if (!previos.length) return dias.length ? turnoDeRegistro(dias[0]) : '';
+    const desde = sumarDias(fecha, -6);
+    const cuenta = new Map();
+    previos.filter(a => a.fecha >= desde).forEach(a => {
+        const nombre = turnoDeRegistro(a);
+        cuenta.set(nombre, (cuenta.get(nombre) || 0) + 1);
+    });
+    let mejor = turnoDeRegistro(previos[previos.length - 1]);
+    cuenta.forEach((n, nombre) => { if (n > (cuenta.get(mejor) || 0)) mejor = nombre; });
+    return mejor;
+}
+
+// Jornada a la que corresponde una ENTRADA (para las demás marcas se usa jornadaEn).
+function jornadaDeEntrada(momento, operarioId = '') {
+    const base = jornadaEn(momento);
+    const fecha = fechaISO(momento);
+    const turno = elegirTurnoDeEntrada(base.hora, fecha, operarioId ? turnoHabitualDe(operarioId, base.fecha) : '');
+    return turno.nombre === base.turno.nombre ? base : { hora: base.hora, turno, fecha };
 }
 
 // Jornada, turno y hora de un momento dado (por defecto, ahora). El lector usa la hora real de cada marca.
@@ -286,21 +355,40 @@ function reglaDelDia(fecha, turno) {
     return { tipo: 'normal', nombre: '', laborable: true, jornadaMin: jornadaCompleta, salida: salidaNormal };
 }
 
-// Hora de salida del turno de esa entrada en esa fecha (el sábado, la del mediodía).
-const salidaTurnoDe = (entrada, fecha) => reglaDelDia(fecha, turnoParaHora(entrada)).salida;
+// La regla del día para un operario en particular. El turno noche del viernes sale el sábado a la mañana:
+// el sábado no le toca trabajar, así que no puede figurar como faltante.
+function reglaDelOperario(operarioId, fecha) {
+    const general = reglaDelDia(fecha);
+    if (!general.laborable || parsearFecha(fecha).getDay() !== 6) return general;
+    const habitual = turnoHabitualDe(operarioId, fecha);
+    const turno = configHorario.turnos.find(t => t.nombre === habitual);
+    const esNoche = turno && aMinutos(turno.entrada) + configHorario.jornadaHs * 60 > 1440;
+    return esNoche ? reglaDelDia(fecha, turno) : general;
+}
 
-// Horas normales y extras propuestas. Llegar antes de la entrada no suma horas.
-function calcularHoras(entrada, salida, fecha = '') {
-    const turno = turnoParaHora(entrada);
+// Hora de salida del turno de esa entrada en esa fecha (el sábado, la del mediodía).
+const salidaTurnoDe = (entrada, fecha, nombreTurno = '') => reglaDelDia(fecha, turnoDeEntrada(entrada, nombreTurno)).salida;
+
+// Horas normales y extras propuestas. Las extras salen de los bloques completos trabajados después del turno
+// y también de los trabajados antes (entrar 12:00 al turno de las 14:00 son 2 h). Llegar unos minutos antes no suma.
+// Si se fue antes de terminar el turno, lo trabajado de más al principio primero completa la jornada.
+function calcularHoras(entrada, salida, fecha = '', nombreTurno = '') {
+    const turno = turnoDeEntrada(entrada, nombreTurno);
     const fin = aMinutos(salida);
-    if (!turno || isNaN(fin)) return { normales: 0, extras: 0 };
-    const trabajados = modulo(fin - (aMinutos(turno.entrada) + turno.minutosTarde), 1440);
+    if (!turno || isNaN(fin)) return { normales: 0, extras: 0, previos: 0 };
+    const desdeEntrada = modulo(fin - aMinutos(entrada), 1440);
+    const seFueAntesDelTurno = turno.minutosAntes > 0 && desdeEntrada <= turno.minutosAntes;
+    const trabajados = seFueAntesDelTurno ? 0 : modulo(fin - (aMinutos(turno.entrada) + turno.minutosTarde), 1440);
     const { jornadaMin } = reglaDelDia(fecha, turno);
     const { extrasFraccionMin } = configHorario;
-    const excedente = Math.max(0, trabajados - jornadaMin);
+    const enBloques = minutos => Math.floor(Math.max(0, minutos) / extrasFraccionMin) * extrasFraccionMin;
+    const antes = seFueAntesDelTurno ? desdeEntrada : turno.minutosAntes;
+    const previos = antes >= extrasFraccionMin ? antes : 0;
+    const completa = Math.min(previos, Math.max(0, jornadaMin - trabajados));
     return {
-        normales: Number((Math.min(trabajados, jornadaMin) / 60).toFixed(2)),
-        extras: (Math.floor(excedente / extrasFraccionMin) * extrasFraccionMin) / 60
+        normales: Number(((Math.min(trabajados, jornadaMin) + completa) / 60).toFixed(2)),
+        extras: (enBloques(trabajados - jornadaMin) + enBloques(previos - completa)) / 60,
+        previos
     };
 }
 
@@ -345,7 +433,7 @@ const minutosFueraDe = (entrada, salidas) => salidas
 function salidaProgramadaDe(reg) {
     if (reg.salidaProgramada) return reg.salidaProgramada;
     if (!reg.salidaMarcada && !salidaEnCurso(salidasDe(reg)) && reg.salida) return reg.salida;
-    return salidaTurnoDe(reg.entrada, reg.fecha) || '';
+    return salidaTurnoDe(reg.entrada, reg.fecha, reg.turno) || '';
 }
 
 // ---- Descansos ----
@@ -374,13 +462,13 @@ function recalcularJornada(datos) {
     };
 }
 
-function recalcularJornadaNormal({ entrada, fecha = '', salidaProgramada, salidas = [], descansos = [], salidaMarcada = '', horasExtras = 0 }) {
+function recalcularJornadaNormal({ entrada, fecha = '', turno = '', salidaProgramada, salidas = [], descansos = [], salidaMarcada = '', horasExtras = 0 }) {
     const ordenadas = ordenarSalidas(entrada, salidas);
     const minutosFuera = minutosFueraDe(entrada, ordenadas);
     const minutosDescanso = minutosDescansoDe(entrada, descansos);
     const seFue = salidaEnCurso(ordenadas);
     const salida = seFue ? ordenadas[ordenadas.length - 1].salida : (salidaMarcada || salidaProgramada);
-    const { normales, extras } = calcularHoras(entrada, salida, fecha);
+    const { normales, extras, previos } = calcularHoras(entrada, salida, fecha, turno);
     const descuento = minutosFuera + (configHorario.descuentaDescanso ? minutosDescanso : 0);
     return {
         salidas: ordenadas,
@@ -391,7 +479,7 @@ function recalcularJornadaNormal({ entrada, fecha = '', salidaProgramada, salida
         minutosFuera,
         minutosDescanso,
         horasTrabajadas: Number(Math.max(0, normales - descuento / 60).toFixed(2)),
-        horasExtras: salidaMarcada && !seFue ? extras : parseCantidad(horasExtras)
+        horasExtras: (seFue ? previos > 0 : salidaMarcada) ? extras : parseCantidad(horasExtras)
     };
 }
 
@@ -399,6 +487,7 @@ function datosJornada(reg, cambios = {}) {
     return recalcularJornada({
         entrada: reg.entrada,
         fecha: reg.fecha,
+        turno: reg.turno || '',
         salidaProgramada: salidaProgramadaDe(reg),
         salidas: salidasDe(reg),
         descansos: descansosDe(reg),
@@ -703,6 +792,7 @@ export function switchHorariosTab(tabName, render = true) {
 
     const visiblesPorTab = {
         'horarios-btn-agregar-operario': ['diario', 'personal'],
+        'horarios-btn-marcas': window.pestanaHorarioPermitida?.('reportes') === false ? [] : ['diario', 'reportes'],
         'horarios-btn-certificado': ['reportes'],
         'horarios-btn-exportar-csv': ['reportes'],
         'horarios-btn-imprimir-reporte': ['reportes']
@@ -731,6 +821,7 @@ function escribirTexto(id, valor) {
 function describirLlegada(turno) {
     if (turno.estado === 'tarde') return `tarde (+${formatearMinutos(turno.minutosTarde)})`;
     if (turno.estado === 'tolerancia') return `en tolerancia (+${formatearMinutos(turno.minutosTolerancia)})`;
+    if (turno.minutosAntes >= configHorario.extrasFraccionMin) return `a horario, ${formatearMinutos(turno.minutosAntes)} antes (extras a aprobar)`;
     return 'a horario';
 }
 
@@ -786,14 +877,18 @@ export function renderizarPlanillaDiaria() {
     renderizarEnPlanta(jornada);
     const conRegistro = new Set(state.asistenciaData.filter(a => a.fecha === jornada.fecha).map(r => r.operarioId));
     const activos = state.operariosData.filter(op => op.activo !== false);
-    const sinRegistro = activos.filter(op => !conRegistro.has(op.id));
-    const visibles = ordenarPorNombre(sinRegistro.filter(coincideBusqueda));
+    const faltanTodos = activos.filter(op => !conRegistro.has(op.id));
+    // El sábado, quien viene del turno noche salió a la mañana: no se lo espera. Si igual viene, aparece al buscarlo por nombre.
+    const sinRegistro = faltanTodos.filter(op => reglaDelOperario(op.id, jornada.fecha).tipo !== 'sabado_libre');
+    const noVienen = faltanTodos.length - sinRegistro.length;
+    const buscando = !!textoBusqueda(state.elements.buscador?.value);
+    const visibles = ordenarPorNombre((buscando ? faltanTodos : sinRegistro).filter(coincideBusqueda));
 
     // Domingo, feriado o sábado por la tarde: nadie está pendiente ni figura como faltante.
     // Las tarjetas quedan guardadas detrás de un botón, por si alguien viene a trabajar igual.
     const regla = reglaDelDia(jornada.fecha, jornada.turno);
     if (!regla.laborable) {
-        const vinieron = activos.length - sinRegistro.length;
+        const vinieron = activos.length - faltanTodos.length;
         const barra = document.getElementById('horarios-progreso-barra');
         if (barra) barra.style.width = '0%';
         escribirTexto('horarios-progreso-texto', `Día no laborable${vinieron ? ` · ${vinieron} vinieron` : ''}`);
@@ -804,11 +899,12 @@ export function renderizarPlanillaDiaria() {
         }
     } else {
         mostrarPendientesNoLaborable = false;
-        actualizarProgresoDia(activos.length, sinRegistro.length);
+        actualizarProgresoDia(activos.length - noVienen, sinRegistro.length);
+        if (noVienen) document.getElementById('horarios-progreso-texto').textContent += ` · ${noVienen} del turno noche no ${noVienen === 1 ? 'trabaja' : 'trabajan'} hoy`;
     }
 
     if (visibles.length === 0) {
-        lista.innerHTML = mensajeListaVacia(activos.length, sinRegistro.length);
+        lista.innerHTML = mensajeListaVacia(activos.length - noVienen, sinRegistro.length);
         return;
     }
     sincronizarTarjetas(lista, visibles);
@@ -1232,11 +1328,10 @@ function fijarTarjetaOcupada(operarioId, ocupada) {
 }
 
 // Guarda el registro de la jornada; al llegar el snapshot el operario sale solo de la lista.
-async function registrarEnJornada(operarioId, armarDatos) {
+async function registrarEnJornada(operarioId, armarDatos, jornada = jornadaActual()) {
     const op = state.operariosData.find(o => o.id === operarioId);
     if (!op || operariosRegistrando.has(operarioId)) return;
 
-    const jornada = jornadaActual();
     if (state.asistenciaData.some(a => a.operarioId === operarioId && a.fecha === jornada.fecha)) {
         showAlert(`${escapeHtml(op.nombre)} ya está registrado en esta jornada.`, 'warning');
         renderizarPlanillaDiaria();
@@ -1284,7 +1379,7 @@ async function registrarEnJornada(operarioId, armarDatos) {
 // En domingos y feriados las horas se cuentan igual que un día normal (el día solo deja de contar como falta).
 function datosEntrada({ hora, turno, fecha }) {
     const regla = reglaDelDia(fecha, turno);
-    const { normales } = calcularHoras(hora, regla.salida, fecha);
+    const { normales, extras } = calcularHoras(hora, regla.salida, fecha, turno.nombre);
     return {
         estado: turno.estado,
         turno: turno.nombre,
@@ -1293,28 +1388,29 @@ function datosEntrada({ hora, turno, fecha }) {
         horasTrabajadas: normales,
         minutosTarde: turno.minutosTarde,
         minutosTolerancia: turno.minutosTolerancia,
-        horasExtras: 0,
+        horasExtras: extras,   // solo si entró una o más horas antes de su turno
         ...(regla.tipo !== 'normal' ? { tipoDia: regla.tipo } : {}),
         ultimaMarca: ahoraMs()
     };
 }
 
 window.horariosRegistrarEntrada = function(operarioId) {
-    registrarEnJornada(operarioId, ({ hora, turno }) => {
+    registrarEnJornada(operarioId, ({ hora, turno, fecha }) => {
         const descripcion = describirLlegada(turno);
         return {
-            datos: datosEntrada({ hora, turno }),
+            datos: datosEntrada({ hora, turno, fecha }),
             mensaje: `entrada ${hora}, turno ${turno.nombre}, ${turno.estado === 'tarde' ? `<strong>${descripcion}</strong>` : descripcion}.`,
             tipo: { presente: 'success', tolerancia: 'info', tarde: 'warning' }[turno.estado]
         };
-    });
+    }, jornadaDeEntrada(ahora(), operarioId));
 };
 
 // Vuelve a entrar el mismo día (cubre otro turno): registro aparte, con todas sus horas como extras a aprobar.
 window.horariosRegistrarTurnoAdicional = async function(operarioId) {
     const op = state.operariosData.find(o => o.id === operarioId);
     if (!op || operariosRegistrando.has(operarioId)) return;
-    const jornada = jornadaActual();
+    const entradaAhora = jornadaDeEntrada(ahora());
+    const jornada = entradaAhora.fecha === jornadaActual().fecha ? entradaAhora : jornadaActual();
     operariosRegistrando.add(operarioId);
     try {
         await runTransaction(state.db, async tx => {
@@ -1444,7 +1540,7 @@ function entradaMsDe(reg) {
     const guardada = Number(reg.entradaTs) || 0;
     if (guardada) return guardada;
     const momento = momentoDe(reg.fecha, reg.entrada);
-    if (turnoParaHora(reg.entrada)?.esDelDiaAnterior) momento.setDate(momento.getDate() + 1);
+    if (turnoDeEntrada(reg.entrada, reg.turno)?.esDelDiaAnterior) momento.setDate(momento.getDate() + 1);
     return momento.getTime();
 }
 
@@ -1474,7 +1570,7 @@ function datosEntradaAdicional(jornada) {
         minutosTarde: 0,
         minutosTolerancia: 0,
         horasTrabajadas: 0,
-        horasExtras: parseCantidad(base.horasTrabajadas),
+        horasExtras: parseCantidad(base.horasTrabajadas) + parseCantidad(base.horasExtras),
         turnoAdicional: true
     };
 }
@@ -1582,13 +1678,31 @@ async function procesarMarcaLector(marca) {
             reg = anterior;
         }
 
+        // Es una entrada: se decide a qué turno viene (puede entrar horas antes de su turno a hacer extras).
+        let entrada = jornada;
+        let refEntrada = refHoy;
+        if (otroTurno || !reg) {
+            const posible = jornadaDeEntrada(momento, otroTurno ? '' : op.id);
+            if (posible.fecha === jornada.fecha) {
+                entrada = posible;
+            } else {
+                // De madrugada, antes del turno de la mañana: es la jornada de hoy, no la de ayer.
+                const deHoy = await leer(refDe(posible.fecha, false));
+                if (!deHoy || deHoy.automatica) {
+                    entrada = posible;
+                    refEntrada = refDe(posible.fecha, false);
+                    otroTurno = false;
+                }
+            }
+        }
+
         if (otroTurno) {
             tx.set(refHoyAdicional, {
                 operarioId: op.id,
                 operarioNombre: op.nombre,
                 operarioPuesto: op.puesto || '',
                 fecha: jornada.fecha,
-                ...datosEntradaAdicional(jornada),
+                ...datosEntradaAdicional(entrada),
                 entradaTs: ms,
                 ultimaMarca: ms,
                 observaciones: '',
@@ -1596,16 +1710,16 @@ async function procesarMarcaLector(marca) {
                 origen: 'lector',
                 actualizadoEn: ahora()
             });
-            return cerrar('entrada_adicional', refHoyAdicional.id, { hora: jornada.hora, turno: jornada.turno });
+            return cerrar('entrada_adicional', refHoyAdicional.id, { hora: entrada.hora, turno: entrada.turno });
         }
 
-        if (!reg) {
-            tx.set(refHoy, {
+        if (!reg || refEntrada !== refHoy) {
+            tx.set(refEntrada, {
                 operarioId: op.id,
                 operarioNombre: op.nombre,
                 operarioPuesto: op.puesto || '',
-                fecha: jornada.fecha,
-                ...datosEntrada(jornada),
+                fecha: entrada.fecha,
+                ...datosEntrada(entrada),
                 entradaTs: ms,
                 ultimaMarca: ms,
                 observaciones: '',
@@ -1613,7 +1727,7 @@ async function procesarMarcaLector(marca) {
                 origen: 'lector',
                 actualizadoEn: ahora()
             });
-            return cerrar('entrada', refHoy.id, { hora: jornada.hora, turno: jornada.turno });
+            return cerrar('entrada', refEntrada.id, { hora: entrada.hora, turno: entrada.turno });
         }
 
         reg = conToleranciaVigente(reg);
@@ -1759,6 +1873,138 @@ function avisarMarcaLector(op, resultado) {
         showNotification(`${icono}<strong>${escapeHtml(op.nombre)}</strong>: ${TEXTO_RESULTADO_LECTOR[accion]}.`, 'warning');
     }
 }
+
+// ---- Pantalla "Marcas del lector": todo lo que llegó del lector en un día y qué se hizo con cada marca ----
+// Sirve para saber dónde se perdió una marca: si no está acá, el lector no la mandó.
+const TEXTO_MARCA_LECTOR = {
+    ...TEXTO_RESULTADO_LECTOR,
+    entrada: 'entrada', entrada_adicional: 'entrada a un turno adicional', descanso: 'empezó el descanso',
+    fin_descanso: 'volvió del descanso', salida: 'salida',
+    reloj_del_lector: 'el lector la mandó con la fecha mal: revisá la fecha y hora del lector y cargala a mano',
+    evento_20: 'el lector la rechazó: marcó de nuevo muy seguido', evento_21: 'el lector la rechazó: fuera del horario permitido',
+    evento_22: 'el lector la rechazó: horario no válido', evento_23: 'el lector la rechazó: sin permiso de acceso',
+    evento_27: 'el lector no reconoció la huella o la tarjeta'
+};
+const MARCAS_BIEN = ['entrada', 'entrada_adicional', 'descanso', 'fin_descanso', 'salida', 'salida_autorizada', 'repetida'];
+// Un salto más grande que esto es que el lector reinició la numeración, no marcas perdidas.
+const MAXIMO_SALTO_NUMERACION = 100;
+
+function modalMarcasLector() {
+    let el = document.getElementById('modalMarcasLector');
+    if (el) return el;
+    el = document.createElement('div');
+    el.className = 'modal fade';
+    el.id = 'modalMarcasLector';
+    el.tabIndex = -1;
+    el.setAttribute('aria-labelledby', 'marcas-titulo');
+    el.innerHTML = `
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="marcas-titulo"><i class="bi bi-fingerprint me-2"></i>Marcas del lector</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex gap-2 flex-wrap align-items-end mb-3">
+                        <div><label class="form-label mb-1" for="marcas-fecha">Día</label><input type="date" class="form-control" id="marcas-fecha"></div>
+                        <div class="flex-grow-1"><label class="form-label mb-1" for="marcas-buscar">Persona o legajo</label><input type="search" class="form-control" id="marcas-buscar" placeholder="Todos"></div>
+                        <button type="button" class="btn btn-outline-secondary" id="marcas-actualizar"><i class="bi bi-arrow-clockwise me-1"></i>Actualizar</button>
+                    </div>
+                    <div id="marcas-resumen" class="mb-2" aria-live="polite"></div>
+                    <div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>
+                        <th>Hora</th><th>Persona</th><th>Qué se hizo</th><th>Llegó</th><th class="text-end">N.º</th></tr></thead><tbody id="marcas-filas"></tbody></table></div>
+                </div>
+            </div>
+        </div>`;
+    document.body.appendChild(el);
+    el.querySelector('#marcas-fecha').addEventListener('change', cargarMarcasDelDia);
+    el.querySelector('#marcas-actualizar').addEventListener('click', cargarMarcasDelDia);
+    el.querySelector('#marcas-buscar').addEventListener('input', pintarMarcasDelDia);
+    return el;
+}
+
+let marcasDelDia = [];
+async function cargarMarcasDelDia() {
+    const fecha = document.getElementById('marcas-fecha').value;
+    if (!fecha) return;
+    const filas = document.getElementById('marcas-filas');
+    document.getElementById('marcas-resumen').textContent = '';
+    filas.innerHTML = '<tr><td colspan="5" class="text-muted">Cargando…</td></tr>';
+    try {
+        const marcas = getUserCollection('marcasLector');
+        const inicio = momentoDe(fecha, '00:00');
+        const fin = momentoDe(sumarDias(fecha, 1), '00:00');
+        // Las marcadas ese día y también las que llegaron ese día con otra fecha (reloj del lector mal puesto).
+        const [porHora, porLlegada] = await Promise.all([
+            getDocs(query(marcas, where('fechaHora', '>=', `${fecha}T00:00:00`), where('fechaHora', '<', `${sumarDias(fecha, 1)}T00:00:00`))),
+            getDocs(query(marcas, where('recibidaEn', '>=', inicio), where('recibidaEn', '<', fin)))
+        ]);
+        if (document.getElementById('marcas-fecha').value !== fecha) return;
+        const todas = new Map([...porHora.docs, ...porLlegada.docs].map(d => [d.id, { id: d.id, ...d.data() }]));
+        marcasDelDia = [...todas.values()].sort((a, b) => String(a.fechaHora).localeCompare(String(b.fechaHora)));
+        pintarMarcasDelDia();
+    } catch (e) {
+        console.error('No se pudieron leer las marcas del lector', e);
+        filas.innerHTML = '<tr><td colspan="5" class="text-danger">No se pudieron leer las marcas. Revisá la conexión y tocá Actualizar.</td></tr>';
+    }
+}
+
+// Números que el lector usó entre la primera y la última marca del día y que no llegaron.
+function numerosFaltantes(marcas) {
+    const porLector = new Map();
+    marcas.forEach(m => {
+        const n = Number(m.indice);
+        if (!m.indice || !Number.isInteger(n)) return;
+        if (!porLector.has(m.dispositivo)) porLector.set(m.dispositivo, new Set());
+        porLector.get(m.dispositivo).add(n);
+    });
+    const faltan = [];
+    porLector.forEach(numeros => {
+        const orden = [...numeros].sort((a, b) => a - b);
+        for (let i = 1; i < orden.length; i++) {
+            if (orden[i] - orden[i - 1] > MAXIMO_SALTO_NUMERACION) continue;
+            for (let n = orden[i - 1] + 1; n < orden[i]; n++) faltan.push(n);
+        }
+    });
+    return faltan;
+}
+
+function pintarMarcasDelDia() {
+    const fecha = document.getElementById('marcas-fecha').value;
+    const termino = textoBusqueda(document.getElementById('marcas-buscar').value.trim());
+    const filas = marcasDelDia.map(m => {
+        const op = m.legajo ? buscarOperarioPorLegajo(String(m.legajo)) : null;
+        const persona = op?.nombre || m.operarioNombre || (m.legajo ? `Legajo ${m.legajo} (no está en Personal)` : 'Sin identificar');
+        return { m, persona };
+    }).filter(f => !termino || textoBusqueda(f.persona).includes(termino) || textoBusqueda(f.m.legajo).includes(termino));
+
+    const faltan = numerosFaltantes(marcasDelDia.filter(m => String(m.fechaHora).startsWith(fecha)));
+    const problemas = marcasDelDia.filter(m => m.procesada && !MARCAS_BIEN.includes(m.resultado)).length;
+    document.getElementById('marcas-resumen').innerHTML = `
+        <div>${plural(marcasDelDia.length, 'marca')} ${marcasDelDia.length === 1 ? 'llegó' : 'llegaron'} del lector${problemas ? `, <strong>${problemas} sin cargar en la planilla</strong>` : ''}.</div>
+        ${faltan.length ? `<div class="alert alert-warning py-2 mt-2 mb-0">El lector numeró <strong>${plural(faltan.length, 'registro')}</strong> que no ${faltan.length === 1 ? 'llegó' : 'llegaron'} acá (n.º ${faltan.slice(0, 15).join(', ')}${faltan.length > 15 ? '…' : ''}). Puede ser una marca perdida o un aviso del lector que no es una marca.</div>` : ''}`;
+
+    document.getElementById('marcas-filas').innerHTML = filas.map(({ m, persona }) => {
+        const bien = MARCAS_BIEN.includes(m.resultado);
+        const texto = !m.procesada ? 'esperando a procesarse' : TEXTO_MARCA_LECTOR[m.resultado] || `el lector avisó: ${m.resultado || 'sin dato'}`;
+        const dia = String(m.fechaHora).slice(0, 10);
+        const recibida = m.recibidaEn?.toDate ? m.recibidaEn.toDate() : null;
+        return `<tr>
+            <td><strong>${escapeHtml(String(m.fechaHora).slice(11, 19))}</strong>${dia !== fecha ? `<small class="d-block text-danger">${escapeHtml(formatearFechaCorta(dia))}</small>` : ''}</td>
+            <td>${escapeHtml(persona)}${m.legajo ? `<small class="d-block text-muted">Legajo ${escapeHtml(m.legajo)}</small>` : ''}</td>
+            <td class="${bien ? '' : 'text-warning-emphasis fw-semibold'}">${escapeHtml(texto)}</td>
+            <td>${recibida ? `${horaDe(recibida)}${fechaISO(recibida) !== fecha ? `<small class="d-block text-muted">${escapeHtml(formatearFechaCorta(fechaISO(recibida)))}</small>` : ''}` : '—'}</td>
+            <td class="text-end text-muted">${escapeHtml(m.indice || '—')}</td></tr>`;
+    }).join('') || `<tr><td colspan="5" class="text-muted">${termino ? 'No llegó ninguna marca de esa persona ese día: el lector no la mandó.' : 'No llegó ninguna marca ese día.'}</td></tr>`;
+}
+
+window.horariosAbrirMarcasLector = function() {
+    const el = modalMarcasLector();
+    document.getElementById('marcas-fecha').value = fechaISO(ahora());
+    document.getElementById('marcas-buscar').value = '';
+    bootstrap.Modal.getOrCreateInstance(el).show();
+    cargarMarcasDelDia();
+};
 
 // ══════════════════════════════════════════════════════════════════════════════
 // VISTA 2: REPORTE POR OPERARIO
@@ -2085,7 +2331,7 @@ function faltasSinConfirmar(op, desde, hasta, registros) {
     const cargados = new Set(registros.map(r => r.fecha));
     const dias = [];
     for (let fecha = inicio; fecha <= fin && dias.length < 400; fecha = sumarDias(fecha, 1)) {
-        if (!cargados.has(fecha) && reglaDelDia(fecha).laborable) dias.push(fecha);
+        if (!cargados.has(fecha) && reglaDelOperario(op.id, fecha).laborable) dias.push(fecha);
     }
     return dias.reverse();
 }
@@ -2104,6 +2350,24 @@ function programarFaltasAutomaticas() {
     temporizadorFaltas = setTimeout(crearFaltasAutomaticas, 2000);
 }
 
+// Faltas que el sistema puso solo, un sábado, a quien viene del turno noche: no correspondían. Se quitan
+// únicamente las automáticas que nadie tocó (sin observación, certificado ni cambio a mano).
+async function quitarFaltasDelSabadoNoche() {
+    const sinTocar = r => esFaltaAutomatica(r) && !r.observaciones && !r.motivo && !r.ausenciaId && !r.adjuntos?.length;
+    const sobrantes = state.asistenciaData.filter(r => sinTocar(r) && reglaDelOperario(r.operarioId, r.fecha).tipo === 'sabado_libre');
+    for (const { id } of sobrantes) {
+        try {
+            await runTransaction(state.db, async tx => {
+                const ref = doc(getUserCollection('asistencia'), id);
+                const snap = await tx.get(ref);
+                if (snap.exists() && sinTocar(snap.data())) tx.delete(ref);
+            });
+        } catch (e) {
+            console.error('No se pudo quitar la falta del sábado', id, e);
+        }
+    }
+}
+
 async function crearFaltasAutomaticas() {
     if (!personalCargado || !asistenciaCargada || !configCargada || !state.usuario) return;
     // Hasta medir la hora del servidor (o recién despertada de una suspensión) no se crea nada: "ayer" podría ser otro día.
@@ -2113,6 +2377,7 @@ async function crearFaltasAutomaticas() {
     }
     // Las crea solo quien gestiona el horario (no hace falta que lo hagan todas las computadoras).
     if (window.pestanaHorarioPermitida?.('reportes') === false) return;
+    await quitarFaltasDelSabadoNoche();
     const pendientes = [];
     state.operariosData.forEach(op => {
         const registros = state.asistenciaData.filter(a => a.operarioId === op.id);
@@ -2274,7 +2539,7 @@ function horasFrancoPago(operarioId, fecha) {
     const ultimo = state.asistenciaData
         .filter(a => a.operarioId === operarioId && a.entrada && esPresencia(a.estado))
         .sort((a, b) => a.fecha.localeCompare(b.fecha)).pop();
-    const regla = reglaDelDia(fecha, ultimo ? turnoParaHora(ultimo.entrada) : null);
+    const regla = reglaDelDia(fecha, ultimo ? turnoDeEntrada(ultimo.entrada, ultimo.turno) : null);
     return Number((regla.jornadaMin / 60).toFixed(2));
 }
 
@@ -2285,7 +2550,7 @@ function diasDeLaAusencia(operarioId, desde, cantidad, conCertificado) {
     const nuevo = ESTADOS[estadoDeLaCarga()].label.toLowerCase();
     for (let i = 0; i < Math.min(cantidad, MAXIMO_DIAS_AUSENCIA); i++) {
         const fecha = sumarDias(desde, i);
-        const regla = reglaDelDia(fecha);
+        const regla = reglaDelOperario(operarioId, fecha);
         const reg = state.asistenciaData.find(a => a.operarioId === operarioId && a.fecha === fecha && !esTurnoAdicional(a));
         const estado = reg ? ESTADOS[reg.estado]?.label.toLowerCase() || 'registro' : '';
         // Una falta injustificada (la que pone el sistema o una confirmada) se reemplaza; también el día
@@ -2293,7 +2558,7 @@ function diasDeLaAusencia(operarioId, desde, cantidad, conCertificado) {
         const reemplaza = reg && (reg.estado === 'falta_injustificada' || ausenciaEnCarga?.reemplazar?.has(reg.id));
         if (reemplaza) dias.push({ fecha, reg, accion: 'marcar', detalle: `${estado} → ${nuevo}` });
         else if (reg) dias.push({ fecha, reg, accion: conCertificado ? 'adjuntar' : 'saltear', detalle: conCertificado ? `${estado}, se adjunta` : `ya tiene ${estado}` });
-        else if (!regla.laborable) dias.push({ fecha, accion: 'saltear', detalle: regla.tipo === 'feriado' ? 'feriado' : 'domingo' });
+        else if (!regla.laborable) dias.push({ fecha, accion: 'saltear', detalle: { feriado: 'feriado', sabado_libre: 'sábado, turno noche' }[regla.tipo] || 'domingo' });
         else dias.push({ fecha, accion: 'marcar', detalle: '' });
     }
     return dias;
@@ -3122,7 +3387,7 @@ window.horariosCambioSalidasModal = function() {
         inputSalida.value = salidas[salidas.length - 1].salida;
         inputSalida.dataset.porSalida = '1';
     } else if (inputSalida.dataset.porSalida) {
-        inputSalida.value = inputSalida.dataset.programada || salidaTurnoDe(entrada, document.getElementById('edit-asistencia-fecha').value) || '';
+        inputSalida.value = inputSalida.dataset.programada || salidaTurnoDe(entrada, document.getElementById('edit-asistencia-fecha').value, turnoModal()) || '';
         delete inputSalida.dataset.porSalida;
     }
     recalcularHorasModal();
@@ -3135,6 +3400,8 @@ window.horariosCambioSalidaManualModal = function() {
     recalcularHorasModal();
 };
 
+const turnoModal = () => document.getElementById('edit-asistencia-turno')?.value || '';
+
 function leerDescansoModal() {
     const inicio = document.getElementById('edit-asistencia-descanso-inicio').value;
     const fin = document.getElementById('edit-asistencia-descanso-fin').value;
@@ -3145,7 +3412,7 @@ function recalcularHorasModal() {
     const entrada = document.getElementById('edit-asistencia-entrada').value;
     const salida = document.getElementById('edit-asistencia-salida').value;
     if (!entrada || !salida) return;
-    const { normales, extras } = calcularHoras(entrada, salida, document.getElementById('edit-asistencia-fecha').value);
+    const { normales, extras } = calcularHoras(entrada, salida, document.getElementById('edit-asistencia-fecha').value, turnoModal());
     const fuera = minutosFueraDe(entrada, leerSalidasModal().filter(s => s.salida && s.reingreso));
     const descanso = configHorario.descuentaDescanso ? minutosDescansoDe(entrada, leerDescansoModal()) : 0;
     document.getElementById('edit-asistencia-horas').value = horaReloj(Math.max(0, normales - (fuera + descanso) / 60));
@@ -3163,6 +3430,9 @@ function completarModalAsistencia({ id, nombre, reg, fecha, permiteEliminar }) {
     document.getElementById('edit-asistencia-operario-nombre').textContent = nombre;
     asignar('fecha', fecha);
     asignar('estado', reg?.estado || 'presente');
+    const selectTurno = document.getElementById('edit-asistencia-turno');
+    selectTurno.innerHTML = configHorario.turnos.map(t => `<option value="${escapeHtml(t.nombre)}">${escapeHtml(t.nombre)} (${escapeHtml(t.entrada)})</option>`).join('');
+    selectTurno.value = reg ? turnoDeRegistro(reg) : '';
     asignar('entrada', reg?.entrada || '');
     asignar('salida', reg?.salida || '');
     asignar('horas', horaReloj(reg?.horasTrabajadas));
@@ -3172,7 +3442,7 @@ function completarModalAsistencia({ id, nombre, reg, fecha, permiteEliminar }) {
     const descanso = descansosDe(reg)[0];
     asignar('descanso-inicio', descanso?.inicio || '');
     asignar('descanso-fin', descanso?.fin || '');
-    document.getElementById('edit-asistencia-extras').dataset.auto = reg?.entrada && reg?.salida ? calcularHoras(reg.entrada, reg.salida, reg.fecha).extras : 0;
+    document.getElementById('edit-asistencia-extras').dataset.auto = reg?.entrada && reg?.salida ? calcularHoras(reg.entrada, reg.salida, reg.fecha, reg.turno).extras : 0;
     document.getElementById('edit-asistencia-btn-eliminar').style.visibility = permiteEliminar ? 'visible' : 'hidden';
 
     const salidas = reg?.entrada ? ordenarSalidas(reg.entrada, salidasDe(reg)) : [];
@@ -3216,10 +3486,19 @@ window.horariosAbrirModalNuevaAsistencia = function(fecha) {
     completarModalAsistencia({ id: '', nombre: op.nombre, reg: null, fecha, permiteEliminar: false });
 };
 
-window.horariosProcesarLlegadaModal = function() {
+// Al cambiar la hora de entrada se propone el turno; si no es el que corresponde, se elige en la lista.
+window.horariosProcesarLlegadaModal = function(turnoElegido = false) {
     const entrada = document.getElementById('edit-asistencia-entrada').value;
-    const turno = turnoParaHora(entrada);
-    if (!turno) return;
+    if (!turnoParaHora(entrada)) return;
+    if (!turnoElegido) {
+        const reg = state.asistenciaData.find(a => a.id === document.getElementById('edit-asistencia-id').value) || asistenciaNueva;
+        const fecha = document.getElementById('edit-asistencia-fecha').value;
+        const habitual = reg?.operarioId && !esTurnoAdicional(reg) ? turnoHabitualDe(reg.operarioId, fecha) : '';
+        document.getElementById('edit-asistencia-turno').value = elegirTurnoDeEntrada(entrada, fecha, habitual).nombre;
+    }
+    const turno = turnoDeEntrada(entrada, turnoModal());
+    // Si el turno elegido no es posible con esa hora, se muestra el que se va a usar.
+    document.getElementById('edit-asistencia-turno').value = turno.nombre;
 
     document.getElementById('edit-asistencia-estado').value = turno.estado;
     window.horariosCambiarEstadoModal();
@@ -3227,7 +3506,7 @@ window.horariosProcesarLlegadaModal = function() {
 
     // Si la salida era la del turno (no se marcó a mano), sigue al turno nuevo cuando cambia la entrada.
     const salida = document.getElementById('edit-asistencia-salida');
-    const salidaDelTurno = salidaTurnoDe(entrada, document.getElementById('edit-asistencia-fecha').value);
+    const salidaDelTurno = salidaTurnoDe(entrada, document.getElementById('edit-asistencia-fecha').value, turnoModal());
     if (!salida.value || (!salida.dataset.porSalida && salida.value === salida.dataset.programada)) {
         salida.value = salidaDelTurno;
     }
@@ -3252,6 +3531,7 @@ window.horariosCambiarEstadoModal = function(porUsuario = false) {
         }
     }
     const ausencia = esAusencia(estado);
+    document.getElementById('edit-asistencia-turno').disabled = ausencia;
     ['entrada', 'salida', 'horas', 'tarde', 'extras'].forEach(campo => {
         const el = document.getElementById(`edit-asistencia-${campo}`);
         el.disabled = ausencia || (campo === 'tarde' && estado !== 'tarde');
@@ -3304,7 +3584,7 @@ window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) 
         }
     }
     const inputSalida = document.getElementById('edit-asistencia-salida');
-    const programadaTurno = inputSalida.dataset.programada || salidaTurnoDe(entrada, fecha) || '';
+    const programadaTurno = inputSalida.dataset.programada || salidaTurnoDe(entrada, fecha, turnoModal()) || '';
     const seFue = salidaEnCurso(salidas);
     // La salida cuenta como marcada si ya lo estaba o si se cargó una hora distinta a la del turno.
     const salidaMarcada = esPresencia(estado) && !seFue && inputSalida.value
@@ -3331,7 +3611,7 @@ window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) 
     const datos = {
         fecha,
         estado,
-        turno: esPresencia(estado) ? turnoParaHora(entrada)?.nombre || '' : '',
+        turno: esPresencia(estado) ? turnoDeEntrada(entrada, turnoModal())?.nombre || '' : '',
         entrada,
         salida: leer('salida'),
         // Un franco pago conserva sus horas (en esta ventana las horas de una ausencia se ven en 0).
@@ -3341,7 +3621,7 @@ window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) 
         pago: estado === 'franco' && !!reg?.pago,
         automatica: false,
         minutosTarde: parseCantidad(leer('tarde')),
-        minutosTolerancia: estado === 'tolerancia' ? turnoParaHora(entrada)?.minutosTolerancia || 0 : 0,
+        minutosTolerancia: estado === 'tolerancia' ? turnoDeEntrada(entrada, turnoModal())?.minutosTolerancia || 0 : 0,
         horasExtras: leerHoraReloj(leer('extras')),
         salidas,
         descansos,
@@ -3359,7 +3639,7 @@ window.horariosGuardarEdicionAsistencia = async function(comoAdicional = false) 
         // al editarlo de nuevo, "Horas norm." se recalcula sola y se contaría dos veces.
         const salidaCargada = leer('salida') || salidaProgramada;
         datos.horasExtras = recalcularJornada({
-            entrada, fecha, salidaProgramada: salidaCargada, salidas, descansos,
+            entrada, fecha, turno: datos.turno, salidaProgramada: salidaCargada, salidas, descansos,
             salidaMarcada: seFue ? '' : salidaCargada, adicional: true
         }).horasExtras;
         datos.horasTrabajadas = 0;

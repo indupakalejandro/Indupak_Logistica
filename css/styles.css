@@ -608,6 +608,11 @@
             color: var(--text-color);
             border-radius: var(--radius-g2-sm);
         }
+        .form-control:disabled, .form-select:disabled {
+            background-color: var(--input-bg);
+            color: var(--text-color);
+            opacity: 0.55;
+        }
         .form-control:focus, .form-select:focus {
             background-color: var(--input-bg);
             border-color: var(--accent-color);
@@ -2782,11 +2787,10 @@ body.light-mode .dock-burbuja { background: linear-gradient(180deg, rgba(255, 25
 .prod-filtros-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; }
 .prod-filtros-grilla label { display: flex; flex-direction: column; gap: 3px; font-size: .78rem; opacity: .9; margin: 0; }
 .prod-filtros-grilla .prod-buscar { grid-column: span 2; }
-/* Interruptor de descansos: una caja del mismo alto que los demás filtros */
+/* Interruptor de descansos: sin fondo, del mismo alto que los demás filtros */
 .prod-filtros-grilla .prod-interruptor {
-    display: flex; align-items: center; gap: .6rem; margin: 0; padding: 0 .6rem;
-    min-height: calc(1.5em + .5rem + 2px); border: 1px solid var(--input-border); border-radius: var(--bs-border-radius-sm, .25rem);
-    background: var(--input-bg); font-size: .875rem; cursor: pointer;
+    display: flex; align-items: center; gap: .6rem; margin: 0; padding: 0;
+    min-height: calc(1.5em + .5rem + 2px); font-size: .875rem; cursor: pointer;
 }
 .prod-filtros-grilla .prod-interruptor .form-check-input { float: none; margin: 0; width: 2.6em; height: 1.35em; cursor: pointer; flex: none; }
 /* Pestañas arriba y filtros plegados detrás de un botón */
